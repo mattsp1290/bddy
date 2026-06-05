@@ -279,5 +279,11 @@ task test, "Run the test suite":
   # innermost-last hook ordering and "Outer > Inner" suite name concatenation.
   exec "nim c -r tests/lifecycle/test_lifecycle_nested.nim"
 
+  # Self-hosted lifecycle hook tests (bddy-wcc). Covers 7 scenarios:
+  # beforeEach/afterEach/beforeAll/afterAll ordering, afterEach on failure,
+  # nested spec outer-before-inner / inner-after-outer, full seq assertion.
+  # Note: behavioral (non-self-hosted) sibling lives at tests/lifecycle/test_lifecycle.nim.
+  exec "nim c -r tests/test_lifecycle.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
