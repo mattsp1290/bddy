@@ -80,11 +80,12 @@ spec "lifecycle hooks":
     then:
       basicLog.count("beforeEach") == 2
 
-  # (2) afterEach runs after each it even on failure
+  # (2) afterEach runs after each it even on failure; afterAll also fires
   it "afterEach runs after each it even on failure":
     then:
       lifecycleFailRes.exitCode == 1
       lifecycleFailRes.output.contains("afterEach count: 2")
+      lifecycleFailRes.output.contains("afterAll ran")
 
   # (3) beforeAll runs exactly once per spec
   it "beforeAll runs exactly once":
@@ -108,7 +109,17 @@ spec "lifecycle hooks":
       nestedLog[2] == "inner-afterEach"
       nestedLog[3] == "outer-afterEach"
 
-  # (7) hook execution order matches expected sequence exactly
+  # (7) full nested hook sequence — authoritative ordering check for stage 2.
+  # Scenarios 5/6 above are readable per-property probes; this pins the complete order.
+  it "nested hook sequence matches expected order":
+    given:
+      let expectedNested = @["outer-beforeEach", "inner-beforeEach",
+                             "inner-afterEach",  "outer-afterEach"]
+    then:
+      nestedLog == expectedNested
+
+  # Authoritative ordering check for stage 1.
+  # Scenarios 1/3/4 above are readable per-property probes of this sequence.
   it "hook execution order matches expected sequence":
     given:
       let expected = @["beforeAll",
