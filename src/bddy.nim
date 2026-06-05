@@ -4,8 +4,10 @@
 
 import bddy/types
 import bddy/runner
+import bddy/transform
 import bddy/formatters/console
 
 export types
 export runner
+export transform
 export console
