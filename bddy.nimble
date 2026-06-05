@@ -72,5 +72,25 @@ task test, "Run the test suite":
     if cleanupOut.len > 0: echo cleanupOut
     quit(1)
 
+  # Compile-failure test: thrown()/notThrown() without act: must be a compile error (bddy-5iz).
+  let (noActOut, noActCode) = gorgeEx("nim c --outdir:tests/dsl tests/dsl/test_dsl_no_act_thrown.nim")
+  if noActCode == 0:
+    echo "FAIL: test_dsl_no_act_thrown compiled successfully (expected compile error)"
+    quit(1)
+  if noActOut.find("thrown()/notThrown() require an act: block") < 0:
+    echo "FAIL: test_dsl_no_act_thrown did not emit the expected error message"
+    echo noActOut
+    quit(1)
+
+  # notThrown() without act: must also be a compile error.
+  let (noActOut2, noActCode2) = gorgeEx("nim c --outdir:tests/dsl tests/dsl/test_dsl_no_act_not_thrown.nim")
+  if noActCode2 == 0:
+    echo "FAIL: test_dsl_no_act_not_thrown compiled successfully (expected compile error)"
+    quit(1)
+  if noActOut2.find("thrown()/notThrown() require an act: block") < 0:
+    echo "FAIL: test_dsl_no_act_not_thrown did not emit the expected error message"
+    echo noActOut2
+    quit(1)
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
