@@ -1,0 +1,57 @@
+## OutputFormatter virtual interface and formatter registry for bddy.
+
+import bddy/types
+
+type
+  OutputFormatter* = ref object of RootObj
+    ## Base type for all bddy output formatters. Subclass and override
+    ## the virtual methods to implement custom output.
+
+method suiteStarted*(f: OutputFormatter, suiteName: string) {.base, gcsafe.} =
+  ## Called when a describe/suite block begins.
+  discard
+
+method testStarted*(f: OutputFormatter, testName: string) {.base, gcsafe.} =
+  ## Called when an it/test block begins.
+  discard
+
+method failureOccurred*(f: OutputFormatter, checkpoints: seq[string],
+    captures: seq[AssertionCapture], stackTrace: string) {.base, gcsafe.} =
+  ## Called on assertion failure. checkpoints: human-readable lines for
+  ## console; captures: structured data for TAP YAML / JUnit system-out.
+  discard
+
+method testEnded*(f: OutputFormatter, result: TestResult) {.base, gcsafe.} =
+  ## Called when an it/test block completes (pass, fail, skip, or error).
+  discard
+
+method suiteEnded*(f: OutputFormatter) {.base, gcsafe.} =
+  ## Called when a describe/suite block ends.
+  discard
+
+method runEnded*(f: OutputFormatter) {.base, gcsafe.} =
+  ## Called once after all suites complete. Flush buffered output here.
+  ## (stdlib omits this; bddy adds it for buffered formatters like JUnit/TAP.)
+  discard
+
+var outputFormatters {.threadvar.}: seq[OutputFormatter]
+
+proc addOutputFormatter*(f: OutputFormatter) =
+  ## Register a formatter to receive test lifecycle events.
+  outputFormatters.add(f)
+
+proc delOutputFormatter*(f: OutputFormatter) =
+  ## Deregister a previously added formatter (preserves registration order).
+  for i in 0 ..< outputFormatters.len:
+    if outputFormatters[i] == f:
+      outputFormatters.delete(i)
+      return
+
+proc resetOutputFormatters*() =
+  ## Remove all registered formatters.
+  outputFormatters.setLen(0)
+
+proc outputFormatterCount*(): int =
+  ## Returns the number of currently registered formatters.
+  ## Used by tests to verify add/remove/reset logic.
+  outputFormatters.len

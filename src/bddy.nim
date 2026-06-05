@@ -3,7 +3,9 @@
 ## Import this module to get all public bddy symbols.
 
 import bddy/types
+import bddy/runner
 import bddy/formatters/console
 
 export types
+export runner
 export console
