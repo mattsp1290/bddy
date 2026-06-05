@@ -42,5 +42,8 @@ task test, "Run the test suite":
   # Conductor dispatch tests.
   exec "nim c -r tests/conductor/test_conductor.nim"
 
+  # Power-assert transformer tests.
+  exec "nim c -r tests/transform/test_transform.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
