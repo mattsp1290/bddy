@@ -275,5 +275,9 @@ task test, "Run the test suite":
   # mixed numeric types, [N] row index suffixes, beforeEach per row.
   exec "nim c -r tests/test_where.nim"
 
+  # Nested spec hook ordering tests (bddy-d7j). Verifies outermost-first /
+  # innermost-last hook ordering and "Outer > Inner" suite name concatenation.
+  exec "nim c -r tests/lifecycle/test_lifecycle_nested.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
