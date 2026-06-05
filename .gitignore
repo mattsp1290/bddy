@@ -1,6 +1,9 @@
 nimcache/
 nimblecache/
 htmldocs/
+tests/**/*.out
+tests/**/test_*
+!tests/**/*.nim
 
 # Beads / Dolt files (added by bd init)
 .dolt/
