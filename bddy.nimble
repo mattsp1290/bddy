@@ -105,6 +105,42 @@ task test, "Run the test suite":
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
 
+  # TAP 13 formatter unit tests (bddy-esc).
+  exec "nim c -r tests/tap/test_tap.nim"
+
+  # TAP 13 formatter integration test: -d:bddyTap auto-registration, plan==count (bddy-esc).
+  exec "nim c -d:bddyTap --outdir:tests/tap tests/tap/tap_fixture.nim"
+  let (tapOut, tapCode) = gorgeEx("tests/tap/tap_fixture")
+  if tapCode != 1:
+    echo "FAIL: tap_fixture exited " & $tapCode & " (expected 1 for failing test)"
+    if tapOut.len > 0: echo tapOut
+    quit(1)
+  if tapOut.find("TAP version 13") < 0:
+    echo "FAIL: tap_fixture missing TAP version 13 header"
+    echo tapOut
+    quit(1)
+  if tapOut.find("1..2") < 0:
+    echo "FAIL: tap_fixture plan line missing or wrong (expected 1..2)"
+    echo tapOut
+    quit(1)
+  if tapOut.find("ok 1 - ") < 0:
+    echo "FAIL: tap_fixture missing ok 1 passing test line"
+    echo tapOut
+    quit(1)
+  if tapOut.find("not ok 2 - ") < 0:
+    echo "FAIL: tap_fixture missing not ok 2 failing test line"
+    echo tapOut
+    quit(1)
+  # Verify plan N matches actual test-line count
+  var tapLineCount = 0
+  for line in tapOut.splitLines():
+    if line.startsWith("ok ") or line.startsWith("not ok "):
+      tapLineCount += 1
+  if tapLineCount != 2:
+    echo "FAIL: tap_fixture plan says 1..2 but counted " & $tapLineCount & " test lines"
+    echo tapOut
+    quit(1)
+
   # DSL error-mode tests: unconsumed act exception → tsError, failing assertion → tsFailed.
   # Binary records failures and exits 1 — verified here via gorgeEx.
   exec "nim c --outdir:tests/dsl tests/dsl/test_dsl_err.nim"
