@@ -169,9 +169,12 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
       newNilLit())))
 
   for stmt in body:
-    # Guard: skip nodes that cannot be block-label calls (e.g. if/for, non-ident heads)
+    # Guard: skip nodes that cannot be block-label calls (e.g. if/for, non-ident heads).
+    # Block labels always end with an nnkStmtList (the indented body after the colon);
+    # function calls like skip("reason") end with their last argument, which is NOT an
+    # nnkStmtList — so they fall through to coreBody rather than the label dispatch.
     if stmt.kind notin {nnkCall, nnkCommand} or stmt.len < 2 or
-        stmt[0].kind != nnkIdent:
+        stmt[0].kind != nnkIdent or stmt[^1].kind != nnkStmtList:
       coreBody.add(stmt)
       continue
     let label     = stmt[0].strVal
@@ -186,13 +189,19 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
     elif label in cleanupLabels:
       for s in blockBody: finallyBody.add(s.copyNimTree())
     elif label in actLabels:
-      # Inner try/except: captures exceptions so then: can use thrown/notThrown
+      # Inner try/except: captures exceptions so then: can use thrown/notThrown.
+      # BddySkipError is re-raised before the generic Exception capture so that
+      # skip() inside act: propagates to the outer skipBranch (tsSkipped) rather
+      # than being stored in bddyCaughtExc and potentially producing a false tsOk.
       let actStmts = blockBody.copyNimTree()
+      let skipPassthrough = newTree(nnkExceptBranch,
+        ident("BddySkipError"),
+        newTree(nnkStmtList, newTree(nnkRaiseStmt, newEmptyNode())))
       let catchBranch = newTree(nnkExceptBranch,
         newTree(nnkInfix, ident("as"), ident("Exception"), ident("bddyActExc")),
         newTree(nnkStmtList,
           newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc"))))
-      coreBody.add(newTree(nnkTryStmt, actStmts, catchBranch))
+      coreBody.add(newTree(nnkTryStmt, actStmts, skipPassthrough, catchBranch))
     elif label in assertLabels:
       if not hasActBlock and containsThrownOrNotThrown(blockBody):
         error("thrown()/notThrown() require an act: block in the same it: test", stmt)
@@ -258,6 +267,11 @@ macro it*(name: string, body: untyped): untyped =
 macro xit*(name: string, body: untyped): untyped =
   ## Pending test: prepends skip() as first statement so the test is reported as tsSkipped.
   ## The body is still parsed (labels apply normally); skip() fires before any body code.
+  ##
+  ## Note: unlike the previous xit implementation, the body IS fully macro-expanded
+  ## and type-checked at compile time (it just never runs at runtime). This means
+  ## `xit "todo": notYetDeclaredSymbol()` will fail to compile. Use a `discard` body
+  ## or remove the body contents when parking a truly not-yet-written test.
   var newBody = newNimNode(nnkStmtList)
   newBody.add(newCall(ident("skip")))
   for s in body:
