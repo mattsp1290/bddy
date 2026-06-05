@@ -10,12 +10,27 @@
 ## bodies are not power-asserted.
 ## Void-return escape hatch: wrap side-effecting calls with `discard` so they
 ## are not wrapped by wrapBoolAssertion (e.g. `discard sideEffect()`).
-## Failure message format: uses doAssert-style messages for now; structured
-## output (AssertionCapture, lineInfo) belongs to bddy-dj2.
+## Failure message format: std/unittest check format:
+##   file(line, col): Check failed: <expr>
+##   <sub-expr> was <value>  -- one line per non-literal captured operand
+## Literal operands are skipped; "1 was 1" is noise. "Literal" is broader than
+## nnkLiterals: includes true/false (nnkIdent), array/set constructors (nnkBracket/
+## nnkCurly). The embedded lineInfo path is absolute (build-machine specific).
+## AssertionDefect is a Defect; callers must not compile with --panics:on.
 import macros
 
 const comparisonOps = ["==", "!=", "<", "<=", ">", ">=",
                         "in", "notin", "is", "isnot"]
+
+proc isLiteralOperand(n: NimNode): bool =
+  ## Returns true when n is a literal that does not need a "was" line.
+  ## Covers nnkLiterals (numeric/string/nil tokens), boolean idents, and
+  ## collection constructors (nnkBracket/nnkCurly) whose printed value equals
+  ## the source text — all noise-free skips.
+  if n.kind in nnkLiterals: return true
+  if n.kind == nnkIdent and n.strVal in ["true", "false"]: return true
+  if n.kind in {nnkBracket, nnkCurly}: return true
+  false
 
 proc isThrownCall(node: NimNode): bool =
   node.kind in {nnkCall, nnkCommand} and
@@ -44,38 +59,73 @@ proc rewriteThrownExpr(node: NimNode): NimNode =
               caughtExc.copyNimTree(), excType.copyNimTree())))))
 
 proc wrapBoolAssertion(expr: NimNode): NimNode =
-  let exprRepr = newLit(repr(expr))
+  let msg = newLit(expr.lineInfo & ": Check failed: " & repr(expr))
   result = quote do:
-    doAssert `expr`, "assertion failed: " & `exprRepr`
+    if not (`expr`):
+      raise newException(AssertionDefect, `msg`)
 
 proc wrapInfixAssertion(node: NimNode): NimNode =
-  ## Wraps comparison infix in a block that captures LHS and RHS values via
-  ## genSym'd lets and emits them in the failure message.
-  ## Uses genSym to avoid shadowing user vars in the enclosing scope.
-  ## The original operator node is used verbatim to preserve in/notin semantics.
+  ## Wraps a comparison infix in a block that captures non-literal operands and
+  ## emits std/unittest-style failure output on failure:
+  ##   file(line, col): Check failed: <expr>
+  ##   <sub-expr> was <value>   (one line per non-literal operand only)
+  ## Literal operands (nnkLiterals) are skipped — "1 was 1" is noise.
   let op = node[0]
   let lhs = node[1]
   let rhs = node[2]
-  let opStr = newLit($op)
-  let lhsRepr = newLit(repr(lhs))
-  let rhsRepr = newLit(repr(rhs))
-  let lhsId = genSym(nskLet, "bddyLhs")
-  let rhsId = genSym(nskLet, "bddyRhs")
-  let lhsStrId = genSym(nskVar, "bddyLhsStr")
-  let rhsStrId = genSym(nskVar, "bddyRhsStr")
-  let cond = newTree(nnkInfix,
-    op.copyNimTree(), lhsId.copyNimTree(), rhsId.copyNimTree())
-  result = quote do:
-    block:
-      let `lhsId` = `lhs`
-      let `rhsId` = `rhs`
-      var `lhsStrId` = "<unconvertible>"
-      when compiles($`lhsId`): `lhsStrId` = $`lhsId`
-      var `rhsStrId` = "<unconvertible>"
-      when compiles($`rhsId`): `rhsStrId` = $`rhsId`
+  let headerLit = newLit(node.lineInfo & ": Check failed: " & repr(node))
+  let lhsIsLit = isLiteralOperand(lhs)
+  let rhsIsLit = isLiteralOperand(rhs)
+  let lhsReprLit = newLit(repr(lhs))
+  let rhsReprLit = newLit(repr(rhs))
+
+  if lhsIsLit and rhsIsLit:
+    let cond = newTree(nnkInfix, op.copyNimTree(), lhs.copyNimTree(), rhs.copyNimTree())
+    result = quote do:
       if not (`cond`):
-        doAssert false, "assertion failed: " & `lhsRepr` & " " & `opStr` &
-          " " & `rhsRepr` & "\n  LHS: " & `lhsStrId` & "\n  RHS: " & `rhsStrId`
+        raise newException(AssertionDefect, `headerLit`)
+  elif not lhsIsLit and rhsIsLit:
+    let lhsId = genSym(nskLet, "bddyLhs")
+    let lhsStrId = genSym(nskVar, "bddyLhsStr")
+    let cond = newTree(nnkInfix, op.copyNimTree(), lhsId.copyNimTree(), rhs.copyNimTree())
+    result = quote do:
+      block:
+        let `lhsId` = `lhs`
+        var `lhsStrId` = "<unconvertible>"
+        when compiles($`lhsId`): `lhsStrId` = $`lhsId`
+        if not (`cond`):
+          raise newException(AssertionDefect,
+            `headerLit` & "\n" & `lhsReprLit` & " was " & `lhsStrId`)
+  elif lhsIsLit and not rhsIsLit:
+    let rhsId = genSym(nskLet, "bddyRhs")
+    let rhsStrId = genSym(nskVar, "bddyRhsStr")
+    let cond = newTree(nnkInfix, op.copyNimTree(), lhs.copyNimTree(), rhsId.copyNimTree())
+    result = quote do:
+      block:
+        let `rhsId` = `rhs`
+        var `rhsStrId` = "<unconvertible>"
+        when compiles($`rhsId`): `rhsStrId` = $`rhsId`
+        if not (`cond`):
+          raise newException(AssertionDefect,
+            `headerLit` & "\n" & `rhsReprLit` & " was " & `rhsStrId`)
+  else:
+    let lhsId = genSym(nskLet, "bddyLhs")
+    let rhsId = genSym(nskLet, "bddyRhs")
+    let lhsStrId = genSym(nskVar, "bddyLhsStr")
+    let rhsStrId = genSym(nskVar, "bddyRhsStr")
+    let cond = newTree(nnkInfix, op.copyNimTree(), lhsId.copyNimTree(), rhsId.copyNimTree())
+    result = quote do:
+      block:
+        let `lhsId` = `lhs`
+        let `rhsId` = `rhs`
+        var `lhsStrId` = "<unconvertible>"
+        when compiles($`lhsId`): `lhsStrId` = $`lhsId`
+        var `rhsStrId` = "<unconvertible>"
+        when compiles($`rhsId`): `rhsStrId` = $`rhsId`
+        if not (`cond`):
+          raise newException(AssertionDefect,
+            `headerLit` & "\n" & `lhsReprLit` & " was " & `lhsStrId` &
+            "\n" & `rhsReprLit` & " was " & `rhsStrId`)
 
 proc transformLetSection(node: NimNode): NimNode =
   ## Pass nnkLetSection through, but rewrite thrown/notThrown on the RHS of
@@ -109,15 +159,15 @@ proc transformStmt(stmt: NimNode): NimNode =
     if isThrownCall(stmt):
       let caughtExc = ident("bddyCaughtExc")
       let excType = stmt[1].copyNimTree()
-      let excTypeRepr = newLit(repr(excType))
+      let thrownMsg = newLit(stmt.lineInfo & ": Check failed: " & repr(stmt))
       if stmt[0].strVal == "thrown":
         return quote do:
-          doAssert `caughtExc` != nil and `caughtExc` of `excType`,
-            "assertion failed: expected exception of type " & `excTypeRepr`
+          if not (`caughtExc` != nil and `caughtExc` of `excType`):
+            raise newException(AssertionDefect, `thrownMsg`)
       else:
         return quote do:
-          doAssert `caughtExc` == nil or not (`caughtExc` of `excType`),
-            "assertion failed: expected no exception of type " & `excTypeRepr`
+          if not (`caughtExc` == nil or not (`caughtExc` of `excType`)):
+            raise newException(AssertionDefect, `thrownMsg`)
     return wrapBoolAssertion(stmt)
   of nnkDotExpr:
     return wrapBoolAssertion(stmt)
