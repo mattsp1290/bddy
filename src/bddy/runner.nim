@@ -1,6 +1,7 @@
 ## OutputFormatter virtual interface and formatter registry for bddy.
 
 import bddy/types
+import std/exitprocs
 
 type
   OutputFormatter* = ref object of RootObj
@@ -59,3 +60,15 @@ proc outputFormatterCount*(): int =
   ## Returns the number of currently registered formatters.
   ## Used by tests to verify add/remove/reset logic.
   outputFormatters.len
+
+var bddyHadFailure*: bool
+  ## True once any TestResult with status tsFailed or tsError has been dispatched.
+  ## Process exit code is set eagerly — bddy-4lp reads this to confirm failure state.
+
+proc notifyTestResult*(res: TestResult) =
+  ## Called by the test conductor after each test ends.
+  ## Sets the process exit code eagerly on the first failure or error —
+  ## same pattern as std/unittest. Not a method: formatters dispatch separately.
+  if res.status in {tsFailed, tsError}:
+    bddyHadFailure = true
+    setProgramResult(QuitFailure)

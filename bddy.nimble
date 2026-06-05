@@ -13,10 +13,24 @@ requires "nim >= 2.0.0"
 # Tasks
 
 task test, "Run the test suite":
-  # TODO: replace with a glob runner (e.g. `nimble test` or a helper script)
-  # once more test files exist under tests/; currently runs only the bootstrap smoke test.
-  # Test files must follow the test_*.nim naming convention to be caught by .gitignore.
+  # Bootstrap smoke test — compiles and runs in one step.
   exec "nim c -r tests/bootstrap/test_bootstrap.nim"
+
+  # Exit-code contract tests — compile first, then run and check exit codes manually.
+  # exec would abort on non-zero; gorgeEx lets us assert the exit code is what we expect.
+  exec "nim c --outdir:tests/exitcode tests/exitcode/test_exitfail.nim"
+  let (failOut, failCode) = gorgeEx("tests/exitcode/test_exitfail")
+  if failCode != 1:
+    echo "FAIL: test_exitfail exited " & $failCode & " (expected 1)"
+    if failOut.len > 0: echo failOut
+    quit(1)
+
+  exec "nim c --outdir:tests/exitcode tests/exitcode/test_exitpass.nim"
+  let (passOut, passCode) = gorgeEx("tests/exitcode/test_exitpass")
+  if passCode != 0:
+    echo "FAIL: test_exitpass exited " & $passCode & " (expected 0)"
+    if passOut.len > 0: echo passOut
+    quit(1)
 
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
