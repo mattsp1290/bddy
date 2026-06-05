@@ -2,6 +2,7 @@
 
 import bddy/types
 import std/exitprocs
+import std/times
 
 type
   OutputFormatter* = ref object of RootObj
@@ -71,7 +72,64 @@ proc notifyTestResult*(res: TestResult) =
   ## Called by the test conductor after each test ends.
   ## Sets the process exit code eagerly on the first failure or error —
   ## same pattern as std/unittest. Not a method: formatters dispatch separately.
-  ## Production caller: bddy-4lp (conductor). No in-library caller yet by design.
   if res.status in {tsFailed, tsError}:
     bddyHadFailure = true
     setProgramResult(QuitFailure)
+
+# -- Conductor state (thread-local; one active test at a time in v1) --
+
+var conductorSuite {.threadvar.}: string
+var conductorTest {.threadvar.}: string
+var conductorStartTime {.threadvar.}: Time
+
+# -- Conductor dispatch procs (called by the `it` macro at runtime) --
+
+proc conductorSuiteStarted*(suiteName: string) =
+  ## Signals suite start to all registered formatters.
+  conductorSuite = suiteName
+  for f in outputFormatters:
+    f.suiteStarted(suiteName)
+
+proc conductorTestStarted*(testName: string) =
+  ## Signals test start to all registered formatters and records the start time.
+  conductorTest = testName
+  conductorStartTime = getTime()
+  for f in outputFormatters:
+    f.testStarted(testName)
+
+proc conductorFailureOccurred*(checkpoints: seq[string],
+    captures: seq[AssertionCapture], stackTrace: string) =
+  ## Signals an assertion failure to all registered formatters.
+  for f in outputFormatters:
+    f.failureOccurred(checkpoints, captures, stackTrace)
+
+proc conductorTestEnded*(status: TestStatus, message = "", stackTrace = "") =
+  ## Builds the TestResult (with elapsed time), dispatches to all formatters,
+  ## then calls notifyTestResult to set the process exit code on failure.
+  let dur = (getTime() - conductorStartTime).inMilliseconds.float / 1000.0
+  let res = TestResult(
+    suiteName: conductorSuite,
+    testName: conductorTest,
+    status: status,
+    durationSec: dur,
+    message: message,
+    stackTrace: stackTrace)
+  for f in outputFormatters:
+    f.testEnded(res)
+  notifyTestResult(res)
+
+proc conductorSuiteEnded*() =
+  ## Signals suite end to all registered formatters.
+  for f in outputFormatters:
+    f.suiteEnded()
+
+proc bddyAtExit() =
+  ## Exit hook: calls runEnded on all formatters (flushes JUnit/TAP buffers).
+  ## Belt-and-suspenders: re-sets the exit code if bddyHadFailure is true,
+  ## covering any path that bypasses the eager set in notifyTestResult.
+  for f in outputFormatters:
+    f.runEnded()
+  if bddyHadFailure:
+    setProgramResult(QuitFailure)
+
+addExitProc(bddyAtExit)
