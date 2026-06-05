@@ -5,14 +5,25 @@
 ##
 ## Generated structure in spec:
 ##   conductorSuiteStarted(name)
-##   [beforeAll stmts]           ← runs once before all tests
 ##   try:
-##     [it blocks with beforeEach prepended in given: and afterEach in cleanup:]
+##     [beforeAll stmts]         ← runs once before all tests
+##     try:                      ← only when afterAll stmts present
+##       [it blocks with beforeEach in given: and afterEach in cleanup:]
+##     finally:
+##       [afterAll stmts]        ← runs after all tests; skipped if beforeAll raises
 ##   finally:
-##     [afterAll stmts]          ← runs once after all tests, always
-##   conductorSuiteEnded()
+##     conductorSuiteEnded()     ← always fires, even if beforeAll raises
 ##
-## (The try/finally is omitted when there are no afterAll stmts.)
+## Exception contract:
+##   conductorSuiteEnded always fires (outer finally).
+##   afterAll fires after all it blocks even when tests fail/error (inner finally),
+##   but NOT when beforeAll raises (setup incomplete → teardown skipped).
+##   beforeEach/afterEach use the same given:/cleanup: semantics as inside it:.
+##
+## Known limitation:
+##   Hooks only inject into top-level it/xit calls in the spec body; they do NOT
+##   propagate into it calls nested inside for loops, block statements, or when
+##   expressions. Define hooks at the top level of spec to guarantee injection.
 import macros
 
 type LifecycleHooks* = object

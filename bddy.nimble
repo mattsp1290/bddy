@@ -110,6 +110,21 @@ task test, "Run the test suite":
 
   # Lifecycle hook tests: beforeAll/afterAll/beforeEach/afterEach (bddy-07i).
   exec "nim c -r tests/lifecycle/test_lifecycle.nim"
+  # Verify afterAll/afterEach run even when a test fails (exits 1 intentionally).
+  exec "nim c --outdir:tests/lifecycle tests/lifecycle/test_lifecycle_fail.nim"
+  let (lifecycleFailOut, lifecycleFailCode) = gorgeEx("tests/lifecycle/test_lifecycle_fail")
+  if lifecycleFailCode != 1:
+    echo "FAIL: test_lifecycle_fail should exit 1, got " & $lifecycleFailCode
+    if lifecycleFailOut.len > 0: echo lifecycleFailOut
+    quit(1)
+  if lifecycleFailOut.find("afterAll ran") < 0:
+    echo "FAIL: afterAll did not run on test failure"
+    echo lifecycleFailOut
+    quit(1)
+  if lifecycleFailOut.find("afterEach count: 2") < 0:
+    echo "FAIL: afterEach count wrong on test failure (expected 2)"
+    echo lifecycleFailOut
+    quit(1)
 
   # TAP 13 formatter unit tests (bddy-esc).
   exec "nim c -r tests/tap/test_tap.nim"
