@@ -105,6 +105,9 @@ task test, "Run the test suite":
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
 
+  # skip() proc and xit macro tests (bddy-klb).
+  exec "nim c -r tests/skip/test_skip.nim"
+
   # TAP 13 formatter unit tests (bddy-esc).
   exec "nim c -r tests/tap/test_tap.nim"
 

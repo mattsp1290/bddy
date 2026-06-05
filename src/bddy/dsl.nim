@@ -110,10 +110,18 @@ proc buildOneTestCase(testName: NimNode, preBody, coreBody, finallyBody: NimNode
   sharedBody.add(newCall(ident("conductorTestEnded"), ident("tsOk")))
   let blockNode = newTree(nnkBlockStmt, newEmptyNode(), sharedBody)
 
+  # BddySkipError must be caught before CatchableError (it is a subtype).
+  let skipBranch = newTree(nnkExceptBranch,
+    newTree(nnkInfix, ident("as"), ident("BddySkipError"), ident("bddyEx")),
+    newTree(nnkStmtList,
+      newCall(ident("conductorTestEnded"), ident("tsSkipped"),
+        newDotExpr(ident("bddyEx"), ident("msg")))))
+
   result = newNimNode(nnkStmtList)
   result.add(newCall(ident("conductorTestStarted"), testName))
   result.add(newTree(nnkTryStmt, newTree(nnkStmtList, blockNode),
-    assertBranch.copyNimTree(), defectBranch.copyNimTree(), errorBranch.copyNimTree()))
+    assertBranch.copyNimTree(), defectBranch.copyNimTree(), skipBranch,
+    errorBranch.copyNimTree()))
 
 macro spec*(name: string, body: untyped): untyped =
   ## Suite block: wraps it/xit calls with suite lifecycle signals.
@@ -123,14 +131,7 @@ macro spec*(name: string, body: untyped): untyped =
     result.add(stmt)
   result.add(newCall(ident("conductorSuiteEnded")))
 
-macro xit*(name: string, body: untyped): untyped =
-  ## Pending test: skipped without executing body.
-  discard body
-  result = newNimNode(nnkStmtList)
-  result.add(newCall(ident("conductorTestStarted"), name))
-  result.add(newCall(ident("conductorTestEnded"), ident("tsSkipped"), newLit("pending")))
-
-macro it*(name: string, body: untyped): untyped =
+proc itImpl(name: NimNode, body: NimNode): NimNode =
   ## Test case block.
   ## given/also → preBody (in shared block scope, visible everywhere).
   ## where:     → parse pipe-table; generate N test cases (one per data row).
@@ -249,3 +250,16 @@ macro it*(name: string, body: untyped): untyped =
       for s in buildOneTestCase(newLit(rowName), preBody, coreBody, finallyBody,
           colBindings, assertBranch, defectBranch, errorBranch):
         result.add(s)
+
+macro it*(name: string, body: untyped): untyped =
+  ## Test case block. See module doc for block-label semantics.
+  result = itImpl(name, body)
+
+macro xit*(name: string, body: untyped): untyped =
+  ## Pending test: prepends skip() as first statement so the test is reported as tsSkipped.
+  ## The body is still parsed (labels apply normally); skip() fires before any body code.
+  var newBody = newNimNode(nnkStmtList)
+  newBody.add(newCall(ident("skip")))
+  for s in body:
+    newBody.add(s)
+  result = itImpl(name, newBody)
