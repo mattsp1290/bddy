@@ -164,4 +164,43 @@ block:
   doAssert lines[2] == "ok 1 - S: t1", "line 2: " & lines[2]
   doAssert lines[3] == "ok 2 - S: t2", "line 3: " & lines[3]
 
+# Multi-line message: YAML block scalar, no output line at column 0 between --- and ...
+block:
+  let multiMsg = "Check failed: x == 2\nx was 1\nexpected 2"
+  let got = captureTap(proc(f: TapFormatter) =
+    f.suiteStarted("M")
+    f.testStarted("multiline")
+    f.testEnded(TestResult(suiteName: "M", testName: "multiline",
+        status: tsFailed, message: multiMsg)))
+  # Verify no TAP output line between "  ---" and "  ..." starts at column 0
+  var inDiag = false
+  for line in got.splitLines():
+    if line == "  ---": inDiag = true
+    elif line == "  ...": inDiag = false
+    elif inDiag:
+      doAssert line.len == 0 or line[0] == ' ',
+        "YAML continuation line must be indented: " & line
+  doAssert "Check failed" in got, "multiline message content: " & got
+  doAssert "x was 1" in got, "second line of message: " & got
+  doAssert countTestLines(got) == 1, "multiline msg: still one test line"
+
+# Newline in test name: ok/not-ok line must not be split (plan == count)
+block:
+  let got = captureTap(proc(f: TapFormatter) =
+    f.suiteStarted("S")
+    f.testStarted("name\nwith newline")
+    f.testEnded(TestResult(suiteName: "S", testName: "name\nwith newline", status: tsOk)))
+  doAssert countTestLines(got) == 1, "newline in name: count=1 (line not split)"
+  for line in got.splitLines():
+    if line.startsWith("ok ") or line.startsWith("not ok "):
+      doAssert '\n' notin line, "test line must not contain embedded newline"
+
+# Empty suite: label is just testName, no leading ': '
+block:
+  let got = captureTap(proc(f: TapFormatter) =
+    f.testStarted("standalone")
+    f.testEnded(TestResult(testName: "standalone", status: tsOk)))
+  doAssert "ok 1 - standalone" in got, "no suite prefix: " & got
+  doAssert "ok 1 - : standalone" notin got, "no empty suite colon: " & got
+
 echo "all tap formatter tests passed"

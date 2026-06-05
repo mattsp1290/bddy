@@ -38,6 +38,22 @@ else:
     ## Single-quote a YAML string value, doubling interior single quotes.
     "'" & s.replace("'", "''") & "'"
 
+  proc sanitizeLine(s: string): string =
+    ## Replace control chars that would break a single TAP output line.
+    for c in s:
+      if c in {'\n', '\r', '\t'}: result.add(' ')
+      else: result.add(c)
+
+  proc tapYamlMessage(msg: string): string =
+    ## Emit the YAML message field. Uses block literal (|-) for multi-line values
+    ## so continuation lines are properly indented and never land at column 0.
+    if '\n' in msg:
+      result = "  message: |-\n"
+      for line in msg.splitLines():
+        result.add("    " & line & "\n")
+    else:
+      result = "  message: " & tapQuote(msg) & "\n"
+
   proc newTapFormatter*(stream: File = stdout): TapFormatter =
     ## Create a TapFormatter writing to stream. Caller owns the stream.
     TapFormatter(stream: stream)
@@ -54,7 +70,8 @@ else:
 
   method testEnded*(f: TapFormatter, testResult: TestResult) {.gcsafe.} =
     let n = f.entries.len + 1
-    let label = f.currentSuite & ": " & testResult.testName
+    let suitePrefix = if f.currentSuite.len > 0: f.currentSuite & ": " else: ""
+    let label = sanitizeLine(suitePrefix & testResult.testName)
     var line: string
     var diag: string
 
@@ -64,17 +81,19 @@ else:
     of tsFailed, tsError:
       line = "not ok " & $n & " - " & label
       var d = "  ---\n"
-      d.add("  message: " & tapQuote(testResult.message) & "\n")
+      d.add(tapYamlMessage(testResult.message))
       d.add("  severity: fail\n")
       if f.pendingCaptures.len > 0:
         d.add("  data:\n")
         d.add("    AssertionCaptures:\n")
         for cap in f.pendingCaptures:
-          d.add("      " & tapQuote(cap.source) & ": " & tapQuote(cap.value) & "\n")
+          d.add("      " & tapQuote(sanitizeLine(cap.source)) & ": " &
+                tapQuote(sanitizeLine(cap.value)) & "\n")
       d.add("  ...")
       diag = d
     of tsSkipped:
-      let reason = if testResult.message.len > 0: testResult.message else: "skipped"
+      let reason = if testResult.message.len > 0: sanitizeLine(testResult.message)
+                   else: "skipped"
       line = "ok " & $n & " - " & label & " # SKIP " & reason
 
     f.entries.add(TapEntry(line: line, diagnostic: diag))
