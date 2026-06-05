@@ -80,6 +80,7 @@ proc notifyTestResult*(res: TestResult) =
 # -- Conductor state (thread-local; one active test at a time in v1) --
 
 var conductorSuite {.threadvar.}: string
+var conductorSuiteStack {.threadvar.}: seq[string]  # save/restore for nested spec
 var conductorTest {.threadvar.}: string
 var conductorStartTime {.threadvar.}: MonoTime
 
@@ -87,6 +88,10 @@ var conductorStartTime {.threadvar.}: MonoTime
 
 proc conductorSuiteStarted*(suiteName: string) =
   ## Signals suite start to all registered formatters.
+  ## Pushes the prior suite name so conductorSuiteEnded can restore it — this
+  ## makes nesting correct: an outer `it` following a nested spec gets the outer
+  ## suite name rather than the stale inner name.
+  conductorSuiteStack.add(conductorSuite)
   conductorSuite = suiteName
   for f in outputFormatters:
     f.suiteStarted(suiteName)
@@ -122,9 +127,11 @@ proc conductorTestEnded*(status: TestStatus, message = "", stackTrace = "") =
   notifyTestResult(res)
 
 proc conductorSuiteEnded*() =
-  ## Signals suite end to all registered formatters.
+  ## Signals suite end to all registered formatters and restores the prior suite name.
   for f in outputFormatters:
     f.suiteEnded()
+  if conductorSuiteStack.len > 0:
+    conductorSuite = conductorSuiteStack.pop()
 
 proc bddyAtExit() =
   ## Exit hook: calls runEnded on all formatters (flushes JUnit/TAP buffers).

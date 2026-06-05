@@ -144,15 +144,46 @@ macro spec*(name: string, body: untyped): untyped =
   ##   beforeEach: injected as given: into every it/xit in this suite
   ##   afterEach:  injected as cleanup: into every it/xit in this suite
   ##
-  ## Exception contract:
-  ##   conductorSuiteEnded() always fires (outer finally).
-  ##   afterAll always fires after the it blocks (inner finally), even if tests fail
-  ##   or error — but NOT if beforeAll raises (setup incomplete → teardown skipped).
-  ##   beforeEach/afterEach use the same semantics as given:/cleanup: inside it:.
+  ## Nested spec support:
+  ##   A spec block nested directly inside another spec is supported.
+  ##   The outer name is prepended to the inner name: spec "Outer" / spec "Inner"
+  ##   produces suite name "Outer > Inner" in formatter output.
+  ##   Hook ordering: beforeAll/beforeEach fire outermost-first; afterAll/afterEach
+  ##   fire innermost-first (matches RSpec/Jasmine convention).
+  ##   beforeAll at each level runs once per level, not once globally.
+  ##
+  ## Known limitation:
   ##   Hooks only inject into top-level it/xit calls; hooks do not propagate into
-  ##   it calls nested inside for/block/when (a known limitation).
+  ##   it calls nested inside for/block/when constructs.
+  let outerName = name.strVal
   let hooks = extractLifecycleHooks(body)
-  let injected = injectHooks(hooks)
+  let injected = injectHooks(hooks)  # injects into it/xit; nested spec nodes pass through
+
+  # Propagate outer beforeEach/afterEach into nested spec calls, and concatenate names.
+  # This must run after injectHooks so that top-level it/xit nodes already have hooks
+  # injected, and we only apply the nested-spec path to actual spec calls.
+  var processedStmts = newNimNode(nnkStmtList)
+  for stmt in injected:
+    if stmt.kind in {nnkCall, nnkCommand} and stmt.len >= 3 and
+        stmt[0].kind == nnkIdent and stmt[0].strVal == "spec":
+      # Nested spec: rename "Inner" → "Outer > Inner" and inject outer per-test hooks.
+      # Use runtime concatenation so non-literal inner names also get the prefix.
+      # For literal names the compiler folds this to a constant string.
+      let newStmt = stmt.copyNimTree()
+      newStmt[1] = newTree(nnkInfix, ident("&"), newLit(outerName & " > "), newStmt[1])
+      var newBody = newNimNode(nnkStmtList)
+      # Prepend outer beforeEach so the inner spec extracts it first (outermost-first).
+      # Ordering depends on extractLifecycleHooks collecting hook blocks in source order.
+      if hooks.beforeEach.len > 0:
+        newBody.add(newTree(nnkCall, ident("beforeEach"), hooks.beforeEach.copyNimTree()))
+      for s in newStmt[^1]: newBody.add(s)
+      # Append outer afterEach so the inner spec extracts it last (innermost-first).
+      if hooks.afterEach.len > 0:
+        newBody.add(newTree(nnkCall, ident("afterEach"), hooks.afterEach.copyNimTree()))
+      newStmt[^1] = newBody
+      processedStmts.add(newStmt)
+    else:
+      processedStmts.add(stmt)
 
   # Build inner body: beforeAll stmts followed by the (optionally finally-wrapped) it blocks.
   var innerBody = newNimNode(nnkStmtList)
@@ -162,9 +193,9 @@ macro spec*(name: string, body: untyped): untyped =
     # afterAll stmts run in finally so they execute even when a test fails/errors
     let finallyNode = newNimNode(nnkFinally)
     for s in hooks.afterAll: finallyNode.add(s.copyNimTree())
-    innerBody.add(newTree(nnkTryStmt, injected, finallyNode))
+    innerBody.add(newTree(nnkTryStmt, processedStmts, finallyNode))
   else:
-    for stmt in injected: innerBody.add(stmt)
+    for stmt in processedStmts: innerBody.add(stmt)
 
   # Outer finally: conductorSuiteEnded always fires, even if beforeAll raises.
   result = newNimNode(nnkStmtList)
