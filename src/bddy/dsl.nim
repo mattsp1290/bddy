@@ -2,20 +2,34 @@
 ##
 ## spec "Suite name":
 ##   it "test name":
-##     given:  <setup — pass-through>
+##     given:  <setup — in shared block scope; vars visible in act: and then:>
 ##     act:    <code under test — exceptions captured to bddyCaughtExc>
 ##     then:   <power-assert statements — transform via transformThenBody>
-##     cleanup: <teardown — pass-through>
+##     cleanup: <teardown — runs in try/finally inside block, sees given: vars>
 ##
 ## Block labels: given, act, then/verify/assert, also, where, cleanup.
 ## then:/verify:/assert: are power-assert transformed.
 ## act: exceptions are captured into `bddyCaughtExc` for thrown/notThrown.
 ## `when` is a Nim keyword and cannot be a bare block label; use `act:` instead.
-## Unknown block labels emit a compile-time error with lineInfo.
+##
+## Generated block structure (with cleanup):
+##   block:
+##     bddyCaughtExc decl
+##     [given/also/where stmts]       ← preBody  (visible in coreBody + finally)
+##     try:
+##       [act inner-try stmts]        ← coreBody
+##       [then power-assert stmts]    ← coreBody
+##       [unconsumed-exc reraise]
+##       conductorTestEnded(tsOk)
+##     finally:
+##       [cleanup stmts]              ← finallyBody
+##
+## Without cleanup, the try/finally is omitted; coreBody emits directly in block.
 import macros
 import bddy/transform
 
-const passLabels    = ["given", "also", "where", "cleanup"]
+const passLabels    = ["given", "also", "where"]
+const cleanupLabels = ["cleanup"]
 const actLabels     = ["act"]
 const assertLabels  = ["then", "verify", "assert"]
 
@@ -35,17 +49,19 @@ macro xit*(name: string, body: untyped): untyped =
   result.add(newCall(ident("conductorTestEnded"), ident("tsSkipped"), newLit("pending")))
 
 macro it*(name: string, body: untyped): untyped =
-  ## Test case block. Processes block-label calls from body:
-  ##   - given/also/where/cleanup: emit as-is
-  ##   - act: wrap in try/except to capture exceptions to bddyCaughtExc
-  ##   - then/verify/assert: power-assert transform via transformThenBody
-  ##   - unknown label: compile-time error
+  ## Test case block.
+  ## given/also/where → preBody (before inner try, in shared block scope).
+  ## act/then         → coreBody (inside inner try body).
+  ## cleanup          → finallyBody (inside finally clause of inner try).
+  ## All three share one block: scope so given: vars are visible everywhere.
 
-  var tryBody = newNimNode(nnkStmtList)
+  var preBody     = newNimNode(nnkStmtList)
+  var coreBody    = newNimNode(nnkStmtList)
+  var finallyBody = newNimNode(nnkStmtList)
 
   # Declare bddyCaughtExc seam for thrown/notThrown rewrite.
   # {.used.} suppresses the unused-var hint when no act:/thrown: is present.
-  tryBody.add(newTree(nnkVarSection,
+  preBody.add(newTree(nnkVarSection,
     newTree(nnkIdentDefs,
       newTree(nnkPragmaExpr,
         ident("bddyCaughtExc"),
@@ -57,12 +73,14 @@ macro it*(name: string, body: untyped): untyped =
     # Guard: skip nodes that cannot be block-label calls (e.g. if/for, non-ident heads)
     if stmt.kind notin {nnkCall, nnkCommand} or stmt.len < 2 or
         stmt[0].kind != nnkIdent:
-      tryBody.add(stmt)
+      coreBody.add(stmt)
       continue
-    let label = stmt[0].strVal
+    let label     = stmt[0].strVal
     let blockBody = stmt[^1]
     if label in passLabels:
-      for s in blockBody: tryBody.add(s)
+      for s in blockBody: preBody.add(s)
+    elif label in cleanupLabels:
+      for s in blockBody: finallyBody.add(s)
     elif label in actLabels:
       # Inner try/except: captures exceptions so then: can use thrown/notThrown
       let actStmts = blockBody.copyNimTree()
@@ -70,9 +88,9 @@ macro it*(name: string, body: untyped): untyped =
         newTree(nnkInfix, ident("as"), ident("Exception"), ident("bddyActExc")),
         newTree(nnkStmtList,
           newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc"))))
-      tryBody.add(newTree(nnkTryStmt, actStmts, catchBranch))
+      coreBody.add(newTree(nnkTryStmt, actStmts, catchBranch))
     elif label in assertLabels:
-      tryBody.add(transformThenBody(blockBody))
+      coreBody.add(transformThenBody(blockBody))
     else:
       error("unknown block label '" & label &
             "', expected: given/act/then/verify/assert/also/where/cleanup", stmt)
@@ -80,12 +98,26 @@ macro it*(name: string, body: untyped): untyped =
   # Re-raise any unconsumed act: exception so it becomes tsError, not spurious tsOk.
   # thrown(T) clears bddyCaughtExc on success; if still set here the exception escaped.
   let bddyCaughtExcId = ident("bddyCaughtExc")
-  tryBody.add(quote do:
+  coreBody.add(quote do:
     if `bddyCaughtExcId` != nil:
       raise `bddyCaughtExcId`)
 
-  # Success path at end of try body
-  tryBody.add(newCall(ident("conductorTestEnded"), ident("tsOk")))
+  # Success path — last statement in the core body
+  coreBody.add(newCall(ident("conductorTestEnded"), ident("tsOk")))
+
+  # Assemble the shared block:
+  #   preBody (given vars), then either bare coreBody or try{core}finally{cleanup}
+  var sharedBody = newNimNode(nnkStmtList)
+  for s in preBody: sharedBody.add(s)
+
+  if finallyBody.len > 0:
+    let finallyNode = newNimNode(nnkFinally)
+    for s in finallyBody: finallyNode.add(s)
+    sharedBody.add(newTree(nnkTryStmt, coreBody, finallyNode))
+  else:
+    for s in coreBody: sharedBody.add(s)
+
+  let blockNode = newTree(nnkBlockStmt, newEmptyNode(), sharedBody)
 
   # except AssertionDefect as bddyEx → tsFailed
   let assertBranch = newTree(nnkExceptBranch,
@@ -110,4 +142,6 @@ macro it*(name: string, body: untyped): untyped =
 
   result = newNimNode(nnkStmtList)
   result.add(newCall(ident("conductorTestStarted"), name))
-  result.add(newTree(nnkTryStmt, tryBody, assertBranch, defectBranch, errorBranch))
+  result.add(newTree(nnkTryStmt,
+    newTree(nnkStmtList, blockNode),
+    assertBranch, defectBranch, errorBranch))

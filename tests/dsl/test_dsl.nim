@@ -55,6 +55,24 @@ spec "DSL acceptance":
       e != nil
       e.msg == "binding test"
 
+  it "given: var visible in act: and then: (shared block scope)":
+    given:
+      var counter = 10
+    act:
+      counter += 5
+    then:
+      counter == 15
+
+  it "cleanup: body runs after test body":
+    given:
+      var log: seq[string] = @[]
+    act:
+      log.add("act")
+    then:
+      log == @["act"]
+    cleanup:
+      log.add("cleanup")
+
   xit "pending test is skipped without running body":
     then:
       1 == 2  # would fail if executed
@@ -71,8 +89,8 @@ doAssert suites[0] == "DSL acceptance",
   "wrong suite name: " & suites[0]
 
 # Test count and names
-doAssert results.len == 6,
-  "expected 6 test results, got " & $results.len
+doAssert results.len == 8,
+  "expected 8 test results, got " & $results.len
 
 doAssert results[0].status == tsOk,
   "test 1 should pass, got " & $results[0].status
@@ -91,7 +109,13 @@ doAssert results[3].status == tsOk,
 doAssert results[4].status == tsOk,
   "let e = thrown(T) should pass, got " & $results[4].status
 
-doAssert results[5].status == tsSkipped,
-  "xit test should be skipped, got " & $results[5].status
+doAssert results[5].status == tsOk,
+  "shared block scope should pass, got " & $results[5].status
+
+doAssert results[6].status == tsOk,
+  "cleanup: test should pass, got " & $results[6].status
+
+doAssert results[7].status == tsSkipped,
+  "xit test should be skipped, got " & $results[7].status
 
 echo "all dsl acceptance tests passed"
