@@ -1,7 +1,15 @@
 ## Bootstrap structural tests for where: table macro expansion (bddy-ttz).
 ##
+## This is the bootstrap/smoke tier: it verifies the contract at the DSL surface
+## using the exact examples from the task spec. Deeper codegen guarantees (mixed-type
+## independent blocks, ## escape, cleanup/thrown combos) live in tests/where/ which
+## owns the feature tier.
+##
 ## Covers all 7 requirements from the task:
-## (1) 2-column table with 3 data rows → 3 independent block: scopes
+## (1) 3-column table with 3 data rows → N independent block: scopes
+##     (structural independence proven in tests/where/test_where_codegen.nim via
+##     mixed-type columns: int/string/float; this file verifies per-row bindings
+##     and distinct TestResults)
 ## (2) test names appended with [0], [1], [2]
 ## (3) column idents in scope inside each block (assertions use them)
 ## (4) column-count mismatch → macros.error   [gorgeEx in bddy.nimble]
@@ -28,7 +36,7 @@ resetOutputFormatters()
 addOutputFormatter(col)
 
 spec "where: expansion":
-  # (1)(2)(3)(6): 2-column table, 3 rows, max(#a,#b)==#c interpolation, column idents in scope
+  # (1)(2)(3)(6): 3-column table, 3 rows, max(#a,#b)==#c interpolation, column idents in scope
   it "max(#a,#b)==#c":
     then:
       max(a, b) == c
