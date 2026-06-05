@@ -99,6 +99,9 @@ task test, "Run the test suite":
     echo unknownColOut
     quit(1)
 
+  # where: table macro expansion bootstrap tests (bddy-ttz).
+  exec "nim c -r tests/bootstrap/test_where_expansion.nim"
+
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
 
