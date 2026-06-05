@@ -13,30 +13,29 @@ proc get(c: var Cache, key: string): string =
       c.hitCount += 1
       return v
   ""
-proc clear(c: var Cache) = c.store = @[]; c.hitCount = 0
+proc clear(c: var Cache) =
+  c.store = @[]
+  c.hitCount = 0
 proc len(c: Cache): int = c.store.len
 
 var cache: Cache
-var callLog: seq[string] = @[]
 
 spec "Cache with lifecycle hooks":
   beforeAll:
-    # Runs once before any test in this spec
+    # Runs once before the first test — use for expensive one-time setup
     cache = Cache()
-    callLog.add("beforeAll")
 
   afterAll:
-    # Runs once after all tests in this spec
-    callLog.add("afterAll")
+    # Runs once after the last test — symmetric teardown for beforeAll
+    cache = Cache()
 
   beforeEach:
-    # Runs before each individual test
+    # Runs before every test — use to reset per-test state
     cache.clear()
-    callLog.add("beforeEach")
 
   afterEach:
-    # Runs after each individual test
-    callLog.add("afterEach")
+    # Runs after every test — use for per-test cleanup (logging, releasing handles)
+    discard cache.len  # no-op here; real code would close a handle or flush a buffer
 
   it "cache starts empty after beforeEach":
     then:
@@ -53,6 +52,7 @@ spec "Cache with lifecycle hooks":
       cache.get("missing") == ""
 
   spec "nested: hit counting":
+    # Inner beforeEach runs AFTER outer beforeEach; inner afterEach runs BEFORE outer afterEach
     beforeEach:
       cache.set("x", "1")
       cache.set("y", "2")

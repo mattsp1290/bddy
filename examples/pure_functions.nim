@@ -9,7 +9,7 @@ proc isPalindrome(s: string): bool =
     if s[i] != s[n - 1 - i]: return false
   true
 
-proc titleCase(s: string): string =
+proc capitalizeFirst(s: string): string =
   if s.len == 0: return s
   result = s
   result[0] = result[0].toUpperAscii()
@@ -17,6 +17,7 @@ proc titleCase(s: string): string =
 spec "hypotenuse":
   it "3-4-5 right triangle":
     verify:
+      # float == is safe here: 3-4-5 triple is exactly representable in IEEE 754
       hypotenuse(3.0, 4.0) == 5.0
 
   it "degenerate: one leg is zero":
@@ -42,15 +43,15 @@ spec "isPalindrome":
       "madam"  | true
       "nim"    | false
 
-spec "titleCase":
+spec "capitalizeFirst":
   it "assert: is an alias for verify:":
     assert:
-      titleCase("hello") == "Hello"
-      titleCase("nim") == "Nim"
-      titleCase("") == ""
+      capitalizeFirst("hello") == "Hello"
+      capitalizeFirst("nim") == "Nim"
+      capitalizeFirst("") == ""
 
-  it "titleCase with given:":
+  it "capitalizeFirst with given:":
     given:
       let words = @["spock", "rspec", "bddy"]
     verify:
-      words.mapIt(titleCase(it)) == @["Spock", "Rspec", "Bddy"]
+      words.mapIt(capitalizeFirst(it)) == @["Spock", "Rspec", "Bddy"]

@@ -7,7 +7,7 @@ proc fizzbuzz(n: int): string =
   elif n mod 5 == 0: "Buzz"
   else: $n
 
-proc clamp(x, lo, hi: int): int = max(lo, min(hi, x))
+proc clampInt(x, lo, hi: int): int = max(lo, min(hi, x))
 
 spec "fizzbuzz":
   it "fizzbuzz(#n) == #expected":
@@ -21,12 +21,12 @@ spec "fizzbuzz":
       15 | "FizzBuzz"
       30 | "FizzBuzz"
 
-spec "clamp":
-  it "clamp(#x, #lo, #hi) == #expected":
+spec "clampInt":
+  it "clampInt(#x, #lo, #hi) == #expected":
     given:
       var c: int
     act:
-      c = clamp(x, lo, hi)
+      c = clampInt(x, lo, hi)
     then:
       c == expected
     where:

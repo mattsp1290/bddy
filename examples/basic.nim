@@ -58,16 +58,17 @@ spec "Stack":
     then:
       notThrown(IndexDefect)
 
-  it "cleanup runs after the test body":
+  it "cleanup: block runs after then: (like a finally)":
     given:
       var log: seq[string] = @[]
     act:
       log.add("body")
     then:
-      log == @["body"]
+      log == @["body"]  # cleanup runs after then:, not before
     cleanup:
-      log = @[]
+      log = @[]  # teardown: runs even if then: assertions fail
 
   xit "PENDING: concurrent push is not yet implemented":
     then:
-      1 == 2  # body is never executed for xit
+      # xit skips at runtime, but the body is still type-checked at compile time
+      1 == 2
