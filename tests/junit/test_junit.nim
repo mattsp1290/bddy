@@ -7,21 +7,21 @@ import std/os
 
 proc captureJunit(body: proc(f: JUnitFormatter)): string =
   let (tmpFile, path) = createTempFile("bddy_junit_", ".xml")
-  defer:
-    tmpFile.close()
-    try: removeFile(path) except: discard
   let jf = newJUnitFormatter(tmpFile)
   body(jf)
-  jf.runEnded()
-  tmpFile.flushFile()
+  jf.runEnded()  # writes XML declaration + testsuites and flushes; does NOT close (caller owns)
+  tmpFile.close()
+  defer:
+    try: removeFile(path) except: discard
   result = readFile(path)
 
-# XML declaration and root element
+# XML declaration and root element with aggregate attributes
 block:
   let got = captureJunit(proc(jf: JUnitFormatter) = discard)
   doAssert got.startsWith("""<?xml version="1.0" encoding="UTF-8"?>"""),
     "expected XML declaration, got: " & got
-  doAssert "<testsuites>" in got, "expected <testsuites> in: " & got
+  doAssert "<testsuites " in got, "expected <testsuites with attrs: " & got
+  doAssert """tests="0"""" in got, "testsuites tests=0: " & got
   doAssert "</testsuites>" in got, "expected </testsuites> in: " & got
 
 # Single passing test in a suite
@@ -111,5 +111,34 @@ block:
     jf.suiteEnded())
   doAssert """classname="ClassSuite"""" in got,
     "classname should match suite name: " & got
+
+# Aggregate testsuites attributes from multiple suites
+block:
+  let got = captureJunit(proc(jf: JUnitFormatter) =
+    jf.suiteStarted("Suite A")
+    jf.testStarted("a1"); jf.testEnded(TestResult(testName:"a1", status:tsOk))
+    jf.testStarted("a2"); jf.testEnded(TestResult(testName:"a2", status:tsFailed, message:"x"))
+    jf.suiteEnded()
+    jf.suiteStarted("Suite B")
+    jf.testStarted("b1"); jf.testEnded(TestResult(testName:"b1", status:tsSkipped))
+    jf.suiteEnded())
+  # Outer testsuites should aggregate 3 total tests, 1 failure, 1 skip
+  let suiteTag = got.substr(got.find("<testsuites"), got.find(">", got.find("<testsuites")))
+  doAssert """tests="3"""" in suiteTag, "testsuites tests=3: " & suiteTag
+  doAssert """failures="1"""" in suiteTag, "testsuites failures=1: " & suiteTag
+  doAssert """skipped="1"""" in suiteTag, "testsuites skipped=1: " & suiteTag
+
+# Control chars in messages are replaced (not left raw, which would be invalid XML 1.0)
+block:
+  let got = captureJunit(proc(jf: JUnitFormatter) =
+    jf.suiteStarted("Ctrl Suite")
+    jf.testStarted("ctrl")
+    jf.testEnded(TestResult(testName: "ctrl", status: tsFailed,
+        message: "bad\x00char\x01here"))
+    jf.suiteEnded())
+  doAssert "\x00" notin got, "null byte must not appear in XML: " & got
+  doAssert "\x01" notin got, "control char 0x01 must not appear in XML: " & got
+  doAssert "bad" in got and "char" in got and "here" in got,
+    "non-control text should survive: " & got
 
 echo "all junit formatter tests passed"

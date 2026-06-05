@@ -1,14 +1,13 @@
 ## JUnit XML formatter for bddy test output (bddy-284).
 ##
-## Architecture: BUFFERED — buffer all TestResult objects per suite in memory;
-## write the <testsuite> element with correct counts only at suiteEnded.
-## Write </testsuites> at runEnded.
+## Architecture: FULLY BUFFERED — buffer all suite XML as strings in memory;
+## write the <testsuites> open tag with correct aggregate counts only at runEnded.
 ##
 ## Activated via:
-##   -d:bddyJunit:/path/to/output.xml   (opens file at startup, closes at runEnded)
-##   newJUnitFormatter(stream)           (programmable)
+##   -d:bddyJunit:/path/to/output.xml   (opens file, closes at runEnded)
+##   newJUnitFormatter(stream)           (programmable; caller owns the stream)
 ##
-## JS backend: not supported (file I/O depends on C runtime). Guard below.
+## JS backend: not supported (C runtime file I/O required).
 
 when defined(js):
   {.warning: "JUnit XML formatter is not available on the JS backend".}
@@ -30,43 +29,47 @@ else:
       startTime: DateTime
 
     JUnitFormatter* = ref object of OutputFormatter
-      ## Buffered JUnit XML formatter. Buffer all results per suite;
-      ## write <testsuite> at suiteEnded once counts are known.
+      ## Buffered JUnit XML formatter. Buffer all suites, write everything at runEnded.
       stream*: File
+      ownsStream: bool              # true only on the -d:bddyJunit path
       currentSuite: JUnitSuite
       pendingCheckpoints: seq[string]
-      suiteCount: int
+      bufferedSuites: seq[string]   # accumulated suite XML strings
       totalTests: int
       totalFailures: int
       totalErrors: int
       totalSkipped: int
+      totalTimeSec: float
 
   proc xmlEscape(s: string): string =
-    ## Escape <, >, &, ", ' for XML attribute and text content.
+    ## Escape XML 1.0 special chars and strip forbidden control characters.
+    ## XML 1.0 permits: tab (#x9), LF (#xA), CR (#xD), and #x20+.
+    ## All other C0 controls are illegal (numeric refs are also forbidden) → replaced with '?'.
     result = newStringOfCap(s.len + 10)
     for ch in s:
       case ch
-      of '<': result.add("&lt;")
-      of '>': result.add("&gt;")
-      of '&': result.add("&amp;")
-      of '"': result.add("&quot;")
+      of '<':  result.add("&lt;")
+      of '>':  result.add("&gt;")
+      of '&':  result.add("&amp;")
+      of '"':  result.add("&quot;")
       of '\'': result.add("&apos;")
-      else: result.add(ch)
+      else:
+        if ch < ' ' and ch notin {'\t', '\n', '\r'}:
+          result.add('?')  # strip XML-forbidden control chars
+        else:
+          result.add(ch)
 
   proc fmtTime(sec: float): string =
-    ## Format duration in seconds to 5 decimal places for JUnit.
     formatFloat(sec, ffDecimal, 5)
 
   proc fmtIso8601(dt: DateTime): string =
-    ## Format a DateTime as ISO-8601 UTC for the timestamp attribute.
     dt.format("yyyy-MM-dd'T'HH:mm:ss") & "Z"
 
-  proc newJUnitFormatter*(stream: File): JUnitFormatter =
+  proc newJUnitFormatter*(stream: File, ownsStream = false): JUnitFormatter =
     ## Create a JUnit XML formatter writing to `stream`.
-    ## Writes the XML declaration and <testsuites> opening tag immediately.
-    result = JUnitFormatter(stream: stream)
-    stream.writeLine("""<?xml version="1.0" encoding="UTF-8"?>""")
-    stream.writeLine("<testsuites>")
+    ## The XML declaration and <testsuites> tag are written at runEnded,
+    ## once aggregate counts are known.
+    JUnitFormatter(stream: stream, ownsStream: ownsStream)
 
   method suiteStarted*(f: JUnitFormatter, suiteName: string) {.gcsafe.} =
     f.currentSuite = JUnitSuite(name: suiteName, startTime: now().utc)
@@ -76,6 +79,7 @@ else:
 
   method failureOccurred*(f: JUnitFormatter, checkpoints: seq[string],
       captures: seq[AssertionCapture], stackTrace: string) {.gcsafe.} =
+    # captures intentionally unused here: <system-out> wiring tracked in a follow-up bead
     f.pendingCheckpoints.add(checkpoints)
 
   method testEnded*(f: JUnitFormatter, testResult: TestResult) {.gcsafe.} =
@@ -84,6 +88,7 @@ else:
       checkpoints: f.pendingCheckpoints))
     f.pendingCheckpoints = @[]
     f.totalTests += 1
+    f.totalTimeSec += testResult.durationSec
     case testResult.status
     of tsFailed:  f.totalFailures += 1
     of tsError:   f.totalErrors += 1
@@ -91,61 +96,70 @@ else:
     of tsOk: discard
 
   method suiteEnded*(f: JUnitFormatter) {.gcsafe.} =
-    ## Flush buffered results for the current suite.
+    ## Build suite XML string and buffer it. Counts and time are known now.
     let s = f.currentSuite
-    var tests = 0; var failures = 0; var errors = 0; var skipped = 0
-    var totalSec = 0.0
+    var tests = 0; var failures = 0; var errors = 0; var skipped = 0; var suiteSec = 0.0
     for jr in s.results:
-      tests += 1
-      totalSec += jr.result.durationSec
+      tests += 1; suiteSec += jr.result.durationSec
       case jr.result.status
       of tsFailed:  failures += 1
       of tsError:   errors += 1
       of tsSkipped: skipped += 1
       of tsOk: discard
 
-    f.suiteCount += 1
     let cn = xmlEscape(s.name)
-    f.stream.writeLine(
-      "  <testsuite name=\"" & cn & "\" classname=\"" & cn & "\"" &
-      " tests=\"" & $tests & "\"" &
-      " failures=\"" & $failures & "\"" &
-      " errors=\"" & $errors & "\"" &
-      " skipped=\"" & $skipped & "\"" &
-      " time=\"" & fmtTime(totalSec) & "\"" &
-      " timestamp=\"" & fmtIso8601(s.startTime) & "\">")
+    var buf = ""
+    buf.add("  <testsuite name=\"" & cn & "\" classname=\"" & cn & "\"" &
+            " tests=\"" & $tests & "\"" &
+            " failures=\"" & $failures & "\"" &
+            " errors=\"" & $errors & "\"" &
+            " skipped=\"" & $skipped & "\"" &
+            " time=\"" & fmtTime(suiteSec) & "\"" &
+            " timestamp=\"" & fmtIso8601(s.startTime) & "\">\n")
 
     for jr in s.results:
       let r = jr.result
       let tcName = xmlEscape(r.testName)
-      f.stream.writeLine(
-        "    <testcase name=\"" & tcName & "\" classname=\"" & cn & "\"" &
-        " time=\"" & fmtTime(r.durationSec) & "\">")
+      buf.add("    <testcase name=\"" & tcName & "\" classname=\"" & cn & "\"" &
+              " time=\"" & fmtTime(r.durationSec) & "\">")
 
       case r.status
       of tsOk:
-        discard
+        buf.add("\n")
       of tsSkipped:
         let reason = if r.message.len > 0: xmlEscape(r.message) else: "skipped"
-        f.stream.writeLine("      <skipped message=\"" & reason & "\"/>")
+        buf.add("\n      <skipped message=\"" & reason & "\"/>\n")
       of tsFailed:
-        let detail = xmlEscape(r.message & (
-          if jr.checkpoints.len > 0: "\n" & jr.checkpoints.join("\n") else: ""))
-        f.stream.writeLine("      <failure message=\"" & xmlEscape(r.message) & "\">" &
-            detail & "</failure>")
+        let msgAttr = xmlEscape(r.message)
+        let body = xmlEscape(
+          r.message & (if jr.checkpoints.len > 0: "\n" & jr.checkpoints.join("\n") else: ""))
+        buf.add("\n      <failure message=\"" & msgAttr & "\">" & body & "</failure>\n")
       of tsError:
-        let detail = xmlEscape(r.message & (
-          if jr.checkpoints.len > 0: "\n" & jr.checkpoints.join("\n") else: ""))
-        f.stream.writeLine("      <error message=\"" & xmlEscape(r.message) & "\">" &
-            detail & "</error>")
+        let msgAttr = xmlEscape(r.message)
+        let body = xmlEscape(
+          r.message & (if jr.checkpoints.len > 0: "\n" & jr.checkpoints.join("\n") else: ""))
+        buf.add("\n      <error message=\"" & msgAttr & "\">" & body & "</error>\n")
 
-      f.stream.writeLine("    </testcase>")
-    f.stream.writeLine("  </testsuite>")
-    f.currentSuite = JUnitSuite()  # reset for next suite
+      buf.add("    </testcase>\n")
+    buf.add("  </testsuite>\n")
+    f.bufferedSuites.add(buf)
+    f.currentSuite = JUnitSuite()
 
   method runEnded*(f: JUnitFormatter) {.gcsafe.} =
+    ## Write the complete JUnit XML document now that all counts are known.
+    f.stream.writeLine("""<?xml version="1.0" encoding="UTF-8"?>""")
+    f.stream.writeLine(
+      "<testsuites tests=\"" & $f.totalTests & "\"" &
+      " failures=\"" & $f.totalFailures & "\"" &
+      " errors=\"" & $f.totalErrors & "\"" &
+      " skipped=\"" & $f.totalSkipped & "\"" &
+      " time=\"" & fmtTime(f.totalTimeSec) & "\">")
+    for suite in f.bufferedSuites:
+      f.stream.write(suite)
     f.stream.writeLine("</testsuites>")
     f.stream.flushFile()
+    if f.ownsStream:
+      f.stream.close()
 
   # Compile-time activation via -d:bddyJunit=/path/to/output.xml
   const bddyJunit {.strdefine.} = ""
@@ -153,4 +167,4 @@ else:
     var bddyJunitFile: File
     if not bddyJunitFile.open(bddyJunit, fmWrite):
       quit("bddy: cannot open JUnit output file: " & bddyJunit, 1)
-    addOutputFormatter(newJUnitFormatter(bddyJunitFile))
+    addOutputFormatter(newJUnitFormatter(bddyJunitFile, ownsStream = true))
