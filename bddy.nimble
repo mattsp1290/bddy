@@ -45,5 +45,8 @@ task test, "Run the test suite":
   # Power-assert transformer tests.
   exec "nim c -r tests/transform/test_transform.nim"
 
+  # Power-assert failure format tests (bddy-dj2).
+  exec "nim c -r tests/transform_dj2/test_transform_dj2.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
