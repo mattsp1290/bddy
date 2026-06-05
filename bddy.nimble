@@ -10,6 +10,13 @@ srcDir        = "src"
 
 requires "nim >= 2.0.0"
 
+const exampleFiles = [
+  "examples/basic.nim",
+  "examples/data_driven.nim",
+  "examples/lifecycle.nim",
+  "examples/pure_functions.nim",
+]
+
 # Tasks
 
 task test, "Run the test suite":
@@ -288,16 +295,14 @@ task test, "Run the test suite":
   exec "nim c -r tests/test_lifecycle.nim"
 
   # Example files (bddy-3a4): compile and run as integration corpus.
-  exec "nim c -r examples/basic.nim"
-  exec "nim c -r examples/data_driven.nim"
-  exec "nim c -r examples/lifecycle.nim"
-  exec "nim c -r examples/pure_functions.nim"
+  for f in exampleFiles:
+    exec "nim c -r " & f
 
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
 
-task examples, "Compile all example files":
-  exec "nim c examples/basic.nim"
-  exec "nim c examples/data_driven.nim"
-  exec "nim c examples/lifecycle.nim"
-  exec "nim c examples/pure_functions.nim"
+task examples, "Compile (but do not run) all example files — fast build smoke check":
+  # Compile-only subset of what task test does (nim c -r). Use for a quick
+  # pre-flight check without paying for the full test suite execution.
+  for f in exampleFiles:
+    exec "nim c " & f
