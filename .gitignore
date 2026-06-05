@@ -12,6 +12,15 @@ tests/**/fixture_*
 tests/**/*_fixture
 !tests/**/*.nim
 
+# Compiled example binaries (produced by 'nim c -r examples/*.nim' in nimble test).
+# The negation guard keeps .nim sources tracked.
+examples/**/*.out
+examples/basic
+examples/data_driven
+examples/lifecycle
+examples/pure_functions
+!examples/**/*.nim
+
 # Compiled module binaries from ad-hoc `nim c src/...` invocations.
 # The extensionless binary entries below match both files and directories — the
 # negation guard ensures .nim sources are never hidden if a module becomes a package.
