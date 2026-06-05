@@ -57,6 +57,25 @@ task test, "Run the test suite":
   # JUnit XML formatter tests (bddy-284).
   exec "nim c -r tests/junit/test_junit.nim"
 
+  # where: pipe-table parser tests (bddy-xj3).
+  exec "nim c -r tests/where/test_where.nim"
+  let (noDataOut, noDataCode) = gorgeEx("nim c --outdir:tests/where tests/where/test_where_no_data.nim")
+  if noDataCode == 0:
+    echo "FAIL: test_where_no_data compiled (expected compile error)"
+    quit(1)
+  if noDataOut.find("where: table has no data rows") < 0:
+    echo "FAIL: test_where_no_data missing expected error message"
+    echo noDataOut
+    quit(1)
+  let (mismatchOut, mismatchCode) = gorgeEx("nim c --outdir:tests/where tests/where/test_where_mismatch.nim")
+  if mismatchCode == 0:
+    echo "FAIL: test_where_mismatch compiled (expected compile error)"
+    quit(1)
+  if mismatchOut.find("columns, expected") < 0:
+    echo "FAIL: test_where_mismatch missing expected error message"
+    echo mismatchOut
+    quit(1)
+
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
 
