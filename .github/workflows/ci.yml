@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   checks: write
   contents: read
@@ -14,6 +18,7 @@ jobs:
   test:
     name: Test (${{ matrix.os }} / Nim ${{ matrix.nim }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -33,29 +38,35 @@ jobs:
           nim-version: ${{ matrix.nim }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Cache Nimble packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nimble
+          key: ${{ runner.os }}-nimble-${{ matrix.nim }}-${{ hashFiles('**/*.nimble') }}
+          restore-keys: ${{ runner.os }}-nimble-${{ matrix.nim }}-
+
       - name: Run test suite
         run: nimble test
 
       # Compile test_core.nim with the JUnit formatter enabled to produce a
-      # machine-readable test report. Runs even when the suite step above fails
-      # so CI always uploads an artifact for the dorny reporter.
-      - name: Generate JUnit report
-        if: always()
+      # machine-readable report of the core DSL tests (not the full suite).
+      - name: Generate JUnit report (core DSL tests)
+        if: ${{ !cancelled() }}
         run: nim c -r -d:bddyJunit=test-results.xml tests/test_core.nim
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: test-results-${{ matrix.os }}-nim${{ matrix.nim }}
           path: test-results.xml
-          if-no-files-found: ignore
+          if-no-files-found: warn
 
       - name: Report test results
         uses: dorny/test-reporter@v1
-        if: always()
+        if: ${{ !cancelled() }}
         with:
-          name: Tests (${{ matrix.os }} / Nim ${{ matrix.nim }})
+          name: Core DSL tests (${{ matrix.os }} / Nim ${{ matrix.nim }})
           path: test-results.xml
           reporter: java-junit
           fail-on-error: false

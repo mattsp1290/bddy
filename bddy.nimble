@@ -13,6 +13,8 @@ requires "nim >= 2.0.0"
 # Tasks
 
 task test, "Run the test suite":
+  const exeSuffix = when defined(windows): ".exe" else: ""
+
   # Bootstrap smoke test — compiles and runs in one step.
   exec "nim c -r tests/bootstrap/test_bootstrap.nim"
 
@@ -22,21 +24,21 @@ task test, "Run the test suite":
   # Exit-code contract tests — compile first, then run and check exit codes manually.
   # exec would abort on non-zero; gorgeEx lets us assert the exit code is what we expect.
   exec "nim c --outdir:tests/exitcode tests/exitcode/test_exitfail.nim"
-  let (failOut, failCode) = gorgeEx("tests/exitcode/test_exitfail")
+  let (failOut, failCode) = gorgeEx("tests/exitcode/test_exitfail" & exeSuffix)
   if failCode != 1:
     echo "FAIL: test_exitfail exited " & $failCode & " (expected 1)"
     if failOut.len > 0: echo failOut
     quit(1)
 
   exec "nim c --outdir:tests/exitcode tests/exitcode/test_exitpass.nim"
-  let (passOut, passCode) = gorgeEx("tests/exitcode/test_exitpass")
+  let (passOut, passCode) = gorgeEx("tests/exitcode/test_exitpass" & exeSuffix)
   if passCode != 0:
     echo "FAIL: test_exitpass exited " & $passCode & " (expected 0)"
     if passOut.len > 0: echo passOut
     quit(1)
 
   exec "nim c --outdir:tests/exitcode tests/exitcode/test_exiterror.nim"
-  let (errorOut, errorCode) = gorgeEx("tests/exitcode/test_exiterror")
+  let (errorOut, errorCode) = gorgeEx("tests/exitcode/test_exiterror" & exeSuffix)
   if errorCode != 1:
     echo "FAIL: test_exiterror exited " & $errorCode & " (expected 1)"
     if errorOut.len > 0: echo errorOut
@@ -114,7 +116,7 @@ task test, "Run the test suite":
   # verify:/assert: combined act+then tests (bddy-70m).
   exec "nim c -r tests/verify/test_verify.nim"
   exec "nim c --outdir:tests/verify tests/verify/test_verify_fail.nim"
-  let (verifyFailOut, verifyFailCode) = gorgeEx("tests/verify/test_verify_fail")
+  let (verifyFailOut, verifyFailCode) = gorgeEx("tests/verify/test_verify_fail" & exeSuffix)
   if verifyFailCode != 1:
     echo "FAIL: test_verify_fail should exit 1, got " & $verifyFailCode
     if verifyFailOut.len > 0: echo verifyFailOut
@@ -146,7 +148,7 @@ task test, "Run the test suite":
   # also: continuation block semantics (bddy-r1q).
   exec "nim c -r tests/also/test_also.nim"
   exec "nim c --outdir:tests/also tests/also/test_also_fail.nim"
-  let (alsoFailOut, alsoFailCode) = gorgeEx("tests/also/test_also_fail")
+  let (alsoFailOut, alsoFailCode) = gorgeEx("tests/also/test_also_fail" & exeSuffix)
   if alsoFailCode != 1:
     echo "FAIL: test_also_fail should exit 1, got " & $alsoFailCode
     if alsoFailOut.len > 0: echo alsoFailOut
@@ -170,7 +172,7 @@ task test, "Run the test suite":
   exec "nim c -r tests/lifecycle/test_lifecycle.nim"
   # Verify afterAll/afterEach run even when a test fails (exits 1 intentionally).
   exec "nim c --outdir:tests/lifecycle tests/lifecycle/test_lifecycle_fail.nim"
-  let (lifecycleFailOut, lifecycleFailCode) = gorgeEx("tests/lifecycle/test_lifecycle_fail")
+  let (lifecycleFailOut, lifecycleFailCode) = gorgeEx("tests/lifecycle/test_lifecycle_fail" & exeSuffix)
   if lifecycleFailCode != 1:
     echo "FAIL: test_lifecycle_fail should exit 1, got " & $lifecycleFailCode
     if lifecycleFailOut.len > 0: echo lifecycleFailOut
@@ -189,7 +191,7 @@ task test, "Run the test suite":
 
   # TAP 13 formatter integration test: -d:bddyTap auto-registration, plan==count (bddy-esc).
   exec "nim c -d:bddyTap --outdir:tests/tap tests/tap/tap_fixture.nim"
-  let (tapOut, tapCode) = gorgeEx("tests/tap/tap_fixture")
+  let (tapOut, tapCode) = gorgeEx("tests/tap/tap_fixture" & exeSuffix)
   if tapCode != 1:
     echo "FAIL: tap_fixture exited " & $tapCode & " (expected 1 for failing test)"
     if tapOut.len > 0: echo tapOut
@@ -223,7 +225,7 @@ task test, "Run the test suite":
   # DSL error-mode tests: unconsumed act exception → tsError, failing assertion → tsFailed.
   # Binary records failures and exits 1 — verified here via gorgeEx.
   exec "nim c --outdir:tests/dsl tests/dsl/test_dsl_err.nim"
-  let (dslErrOut, dslErrCode) = gorgeEx("tests/dsl/test_dsl_err")
+  let (dslErrOut, dslErrCode) = gorgeEx("tests/dsl/test_dsl_err" & exeSuffix)
   if dslErrCode != 1:
     echo "FAIL: test_dsl_err exited " & $dslErrCode & " (expected 1)"
     if dslErrOut.len > 0: echo dslErrOut
@@ -232,7 +234,7 @@ task test, "Run the test suite":
   # DSL cleanup raising-exception regression tests (bddy-3zm fix-review).
   # Covers: single-dispatch guarantee and test-failure-wins semantics. Exits 1.
   exec "nim c --outdir:tests/dsl tests/dsl/test_dsl_cleanup.nim"
-  let (cleanupOut, cleanupCode) = gorgeEx("tests/dsl/test_dsl_cleanup")
+  let (cleanupOut, cleanupCode) = gorgeEx("tests/dsl/test_dsl_cleanup" & exeSuffix)
   if cleanupCode != 1:
     echo "FAIL: test_dsl_cleanup exited " & $cleanupCode & " (expected 1)"
     if cleanupOut.len > 0: echo cleanupOut
