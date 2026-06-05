@@ -64,8 +64,11 @@ spec "where: data tables":
       5
       10
 
-  # (5) Mixed numeric types across rows (each row compiles independently)
+  # (5) Mixed numeric types: each row compiles independently with its own type.
+  # `($val).len > 0` exercises the binding at runtime (len>0 holds for all numeric reprs).
   it "mixed type val=#val":
+    then:
+      ($val).len > 0
     where:
       val
       1
@@ -73,6 +76,7 @@ spec "where: data tables":
       100
 
 resetOutputFormatters()
+doAssert not bddyHadFailure, "a where: row reported tsFailed or tsError"
 
 let res = col.results
 # 3 rows (sum) + 3 rows (single-col) + 2 rows (##escape) + 3 rows (mixed) = 11
@@ -90,12 +94,15 @@ doAssert res[2].status == tsOk,                     "status[2]: " & $res[2].stat
 doAssert res[3].testName == "value=1 is positive [0]",   "name[3]: " & res[3].testName
 doAssert res[3].status == tsOk,                          "status[3]: " & $res[3].status
 doAssert res[4].testName == "value=42 is positive [1]",  "name[4]: " & res[4].testName
+doAssert res[4].status == tsOk,                          "status[4]: " & $res[4].status
 doAssert res[5].testName == "value=100 is positive [2]", "name[5]: " & res[5].testName
+doAssert res[5].status == tsOk,                          "status[5]: " & $res[5].status
 
 # (4) ## escape: ## → literal # in test name
 doAssert res[6].testName == "score=#100 item=5 [0]",  "name[6] (## escape): " & res[6].testName
 doAssert res[6].status == tsOk,                        "status[6]: " & $res[6].status
 doAssert res[7].testName == "score=#100 item=10 [1]", "name[7] (## escape): " & res[7].testName
+doAssert res[7].status == tsOk,                       "status[7]: " & $res[7].status
 
 # (5) Mixed types: all rows pass
 doAssert res[8].status == tsOk,  "status[8] (mixed val=1): " & $res[8].status
