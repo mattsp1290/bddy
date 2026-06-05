@@ -87,3 +87,47 @@ proc parseWhereTable*(body: NimNode): WhereTable =
 
   if result.rows.len == 0:
     error("where: table has no data rows (only a header was found)", body)
+
+proc interpolateName*(nameTemplate: string, headers: seq[string],
+                       row: seq[NimNode]): string =
+  ## Replace `#colName` with cell repr (maximal munch identifier match),
+  ## `##` with literal `#`. Unknown `#ident` emits a compile-time warning and
+  ## is passed through literally. Longest matching column name wins.
+  var i = 0
+  while i < nameTemplate.len:
+    if nameTemplate[i] == '#':
+      if i + 1 < nameTemplate.len and nameTemplate[i+1] == '#':
+        result.add('#')
+        inc i, 2
+        continue
+      # Scan maximal identifier: [A-Za-z_][A-Za-z0-9_]*
+      var j = i + 1
+      if j < nameTemplate.len and
+          (nameTemplate[j] in {'a'..'z', 'A'..'Z', '_'}):
+        inc j
+        while j < nameTemplate.len and
+            nameTemplate[j] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+          inc j
+        let token = nameTemplate[i+1 ..< j]
+        # Longest column name that matches this token (not just prefix-match —
+        # the token IS the full identifier, so exact match wins)
+        var bestLen = 0
+        var bestIdx = -1
+        for k, hdr in headers:
+          if hdr == token and hdr.len > bestLen:
+            bestLen = hdr.len
+            bestIdx = k
+        if bestIdx >= 0:
+          result.add(row[bestIdx].repr)
+          i = j
+        else:
+          warning("where: unknown column '" & token &
+                  "' in test name template; leaving literal", row[0])
+          result.add('#')
+          inc i
+      else:
+        result.add('#')
+        inc i
+    else:
+      result.add(nameTemplate[i])
+      inc i

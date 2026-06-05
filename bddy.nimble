@@ -84,6 +84,19 @@ task test, "Run the test suite":
     echo ambigOut
     quit(1)
 
+  # where: per-row codegen tests (bddy-8ww): parametrization, name interpolation, mixed types.
+  exec "nim c -r tests/where/test_where_codegen.nim"
+  let (unknownColOut, unknownColCode) = gorgeEx(
+    "nim c --outdir:tests/where tests/where/test_where_codegen_unknown_col.nim")
+  if unknownColCode != 0:
+    echo "FAIL: test_where_codegen_unknown_col should compile (only warns), got exit " & $unknownColCode
+    echo unknownColOut
+    quit(1)
+  if unknownColOut.find("unknown column") < 0:
+    echo "FAIL: test_where_codegen_unknown_col missing expected warning"
+    echo unknownColOut
+    quit(1)
+
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
 
