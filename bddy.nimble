@@ -258,5 +258,10 @@ task test, "Run the test suite":
     echo noActOut2
     quit(1)
 
+  # Self-hosted core DSL tests (bddy-4du). Failure scenarios (2, 5, 7) are
+  # tested via compile-time gorgeEx in test_core.nim itself — see that file's
+  # header for the full scenario map. Fixtures compile on demand from gorgeEx.
+  exec "nim c -r tests/test_core.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
