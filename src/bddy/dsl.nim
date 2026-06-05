@@ -236,6 +236,7 @@ macro it*(name: string, body: untyped): untyped =
     if name.kind != nnkStrLit:
       error("where: test name must be a string literal for row name interpolation", name)
     let nameStr = name.strVal
+    validateNameTemplate(nameStr, whereTable.headers, name)
     for i, row in whereTable.rows:
       let rowName = interpolateName(nameStr, whereTable.headers, row) & " [" & $i & "]"
       var colBindings = newNimNode(nnkStmtList)

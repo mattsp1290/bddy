@@ -86,6 +86,8 @@ task test, "Run the test suite":
 
   # where: per-row codegen tests (bddy-8ww): parametrization, name interpolation, mixed types.
   exec "nim c -r tests/where/test_where_codegen.nim"
+  # where: + cleanup: and where: + act:/thrown() regression tests (bddy-8ww review).
+  exec "nim c -r tests/where/test_where_combo.nim"
   let (unknownColOut, unknownColCode) = gorgeEx(
     "nim c --outdir:tests/where tests/where/test_where_codegen_unknown_col.nim")
   if unknownColCode != 0:
