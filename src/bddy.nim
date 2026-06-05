@@ -7,6 +7,7 @@ import bddy/exceptions
 import bddy/runner
 import bddy/transform
 import bddy/dsl
+import bddy/skip
 import bddy/formatters/console
 import bddy/formatters/junit
 import bddy/formatters/tap
@@ -16,6 +17,7 @@ export exceptions
 export runner
 export transform
 export dsl
+export skip
 export console
 export junit
 export tap
