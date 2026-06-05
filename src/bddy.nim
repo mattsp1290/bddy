@@ -8,6 +8,7 @@ import bddy/runner
 import bddy/transform
 import bddy/dsl
 import bddy/formatters/console
+import bddy/formatters/junit
 
 export types
 export exceptions
@@ -15,3 +16,4 @@ export runner
 export transform
 export dsl
 export console
+export junit

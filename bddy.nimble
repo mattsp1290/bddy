@@ -54,6 +54,9 @@ task test, "Run the test suite":
   # Console formatter tests (bddy-gff).
   exec "nim c -r tests/console/test_console.nim"
 
+  # JUnit XML formatter tests (bddy-284).
+  exec "nim c -r tests/junit/test_junit.nim"
+
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
 
