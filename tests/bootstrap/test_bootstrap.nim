@@ -20,3 +20,19 @@ delOutputFormatter(f1)
 doAssert outputFormatterCount() == 1
 resetOutputFormatters()
 doAssert outputFormatterCount() == 0
+
+# nil guard: adding nil is a no-op
+addOutputFormatter(nil)
+doAssert outputFormatterCount() == 0
+
+# virtual dispatch: overridden method fires through base reference
+type CountingFormatter = ref object of OutputFormatter
+  startCount: int
+
+method testStarted*(f: CountingFormatter, testName: string) {.gcsafe.} =
+  inc f.startCount
+
+let cf = CountingFormatter()
+let base: OutputFormatter = cf
+base.testStarted("smoke")
+doAssert cf.startCount == 1

@@ -21,7 +21,7 @@ method failureOccurred*(f: OutputFormatter, checkpoints: seq[string],
   ## console; captures: structured data for TAP YAML / JUnit system-out.
   discard
 
-method testEnded*(f: OutputFormatter, result: TestResult) {.base, gcsafe.} =
+method testEnded*(f: OutputFormatter, testResult: TestResult) {.base, gcsafe.} =
   ## Called when an it/test block completes (pass, fail, skip, or error).
   discard
 
@@ -38,6 +38,10 @@ var outputFormatters {.threadvar.}: seq[OutputFormatter]
 
 proc addOutputFormatter*(f: OutputFormatter) =
   ## Register a formatter to receive test lifecycle events.
+  ## The registry is thread-local: register on the same thread that runs tests.
+  ## Duplicate adds are allowed; the same formatter will receive each event twice.
+  ## Passing nil is a no-op.
+  if f == nil: return
   outputFormatters.add(f)
 
 proc delOutputFormatter*(f: OutputFormatter) =
