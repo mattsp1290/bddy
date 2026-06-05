@@ -9,6 +9,7 @@ import bddy/transform
 import bddy/dsl
 import bddy/formatters/console
 import bddy/formatters/junit
+import bddy/formatters/tap
 
 export types
 export exceptions
@@ -17,3 +18,4 @@ export transform
 export dsl
 export console
 export junit
+export tap
