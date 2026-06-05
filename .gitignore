@@ -4,10 +4,12 @@ nimbledeps/
 htmldocs/
 
 # Compiled test binaries: test_*.nim sources produce test_* binaries (no extension).
-# fixture_*.nim sources produce fixture_* binaries. The negation keeps .nim files tracked.
+# fixture_*.nim sources produce fixture_* binaries. *_fixture.nim (e.g. tap_fixture.nim)
+# produces *_fixture binaries. The negation keeps .nim files tracked.
 tests/**/*.out
 tests/**/test_*
 tests/**/fixture_*
+tests/**/*_fixture
 !tests/**/*.nim
 
 # Compiled module binaries from ad-hoc `nim c src/...` invocations.

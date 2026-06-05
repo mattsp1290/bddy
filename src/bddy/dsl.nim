@@ -152,12 +152,9 @@ macro spec*(name: string, body: untyped): untyped =
   ##   fire innermost-first (matches RSpec/Jasmine convention).
   ##   beforeAll at each level runs once per level, not once globally.
   ##
-  ## Known limitations:
+  ## Known limitation:
   ##   Hooks only inject into top-level it/xit calls; hooks do not propagate into
   ##   it calls nested inside for/block/when constructs.
-  ##   If an outer spec has both a nested spec AND top-level it calls after the nested
-  ##   spec, those later it calls will report the nested suite name (conductorSuite is
-  ##   a global that the inner spec overwrites). Avoid mixing at the same level.
   let outerName = name.strVal
   let hooks = extractLifecycleHooks(body)
   let injected = injectHooks(hooks)  # injects into it/xit; nested spec nodes pass through
@@ -170,11 +167,13 @@ macro spec*(name: string, body: untyped): untyped =
     if stmt.kind in {nnkCall, nnkCommand} and stmt.len >= 3 and
         stmt[0].kind == nnkIdent and stmt[0].strVal == "spec":
       # Nested spec: rename "Inner" → "Outer > Inner" and inject outer per-test hooks.
+      # Use runtime concatenation so non-literal inner names also get the prefix.
+      # For literal names the compiler folds this to a constant string.
       let newStmt = stmt.copyNimTree()
-      if newStmt[1].kind == nnkStrLit:
-        newStmt[1] = newLit(outerName & " > " & newStmt[1].strVal)
+      newStmt[1] = newTree(nnkInfix, ident("&"), newLit(outerName & " > "), newStmt[1])
       var newBody = newNimNode(nnkStmtList)
       # Prepend outer beforeEach so the inner spec extracts it first (outermost-first).
+      # Ordering depends on extractLifecycleHooks collecting hook blocks in source order.
       if hooks.beforeEach.len > 0:
         newBody.add(newTree(nnkCall, ident("beforeEach"), hooks.beforeEach.copyNimTree()))
       for s in newStmt[^1]: newBody.add(s)
