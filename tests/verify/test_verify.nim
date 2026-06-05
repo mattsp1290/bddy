@@ -1,6 +1,6 @@
 ## Tests for verify:/assert: combined act+then blocks (bddy-70m).
-## verify:/assert: are pure-function shorthands: power-assert the body AND capture
-## exceptions so thrown()/notThrown() work — equivalent to act:discard; then:.
+## verify:/assert: are pure-function shorthands: power-assert the body for pure
+## function testing. thrown()/notThrown() require explicit act:/then: blocks.
 ## This file covers passing-only cases; see test_verify_fail.nim for failure path.
 import bddy
 
@@ -87,7 +87,9 @@ doAssert res[3].testName == "verify with given"
 doAssert res[3].status == tsOk, "status[3]: " & $res[3].status
 
 # where: expands to rows [4] and [5]
+doAssert res[4].testName == "verify 1 + 2 == 3 [0]", "testName[4]: " & res[4].testName
 doAssert res[4].status == tsOk, "status[4]: " & $res[4].status
+doAssert res[5].testName == "verify 5 + 5 == 10 [1]", "testName[5]: " & res[5].testName
 doAssert res[5].status == tsOk, "status[5]: " & $res[5].status
 
 doAssert res[6].testName == "verify with cleanup"

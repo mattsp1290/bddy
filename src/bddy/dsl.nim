@@ -8,8 +8,11 @@
 ##     cleanup: <teardown — runs in try/finally inside block, sees given: vars>
 ##     where:  <pipe-table — generates N independent test cases, one per data row>
 ##
-## Block labels: given, act, then/verify/assert, also, where, cleanup.
-## then:/verify:/assert: are power-assert transformed.
+## Block labels: given, act, then, verify/assert, also, where, cleanup.
+## then: — power-assert assertions; requires separate act: for thrown()/notThrown().
+## verify:/assert: — combined act+then shorthand for pure-function testing;
+##   mutually exclusive with act: and then:; thrown()/notThrown() are not allowed
+##   (the fused block cannot separate raising from asserting — use act:/then: instead).
 ## act: exceptions are captured into `bddyCaughtExc` for thrown/notThrown.
 ## `when` is a Nim keyword and cannot be a bare block label; use `act:` instead.
 ## Scope: only given/also vars are block-wide and visible in cleanup:.
@@ -251,24 +254,27 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
     elif label in verifyLabels:
       # verify:/assert: — combined act+then shorthand for pure-function testing.
       # Cannot coexist with a separate act: or then: block.
+      # thrown()/notThrown() rejected at compile time: the fused block cannot
+      # separate raising from asserting, so they would always be degenerate.
+      if hasVerifyBlock:
+        error("only one verify:/assert: block per it test is allowed", stmt)
       if hasExplicitActBlock:
         error("verify:/assert: cannot coexist with act: in the same it test; " &
               "use either act:/then: or verify:/assert:, not both", stmt)
       if hasThenBlock:
         error("verify:/assert: cannot coexist with then: in the same it test; " &
               "use either act:/then: or verify:/assert:, not both", stmt)
+      if containsThrownOrNotThrown(blockBody):
+        error("thrown()/notThrown() cannot be used inside verify:/assert:; " &
+              "use a separate act:/then: pair for exception testing", stmt)
       hasVerifyBlock = true
-      # Wrap power-asserted body in try/except so thrown/notThrown work.
-      # BddySkipError is re-raised (not captured) same as in act:.
+      # BddySkipError passthrough only; no generic catch — non-skip exceptions
+      # propagate to the outer handler (AssertionDefect → tsFailed, others → tsError).
       let verifyStmts = transformThenBody(blockBody)
       let skipPassthrough = newTree(nnkExceptBranch,
         ident("BddySkipError"),
         newTree(nnkStmtList, newTree(nnkRaiseStmt, newEmptyNode())))
-      let catchBranch = newTree(nnkExceptBranch,
-        newTree(nnkInfix, ident("as"), ident("Exception"), ident("bddyActExc")),
-        newTree(nnkStmtList,
-          newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc"))))
-      coreBody.add(newTree(nnkTryStmt, verifyStmts, skipPassthrough, catchBranch))
+      coreBody.add(newTree(nnkTryStmt, verifyStmts, skipPassthrough))
     elif label in assertLabels:
       if hasVerifyBlock:
         error("then: cannot coexist with verify:/assert: in the same it test; " &

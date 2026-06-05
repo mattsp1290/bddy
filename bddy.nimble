@@ -129,6 +129,16 @@ task test, "Run the test suite":
     echo "FAIL: test_verify_conflict missing expected error"
     echo verifyConflictOut
     quit(1)
+  # Compile-error check: thrown() inside verify: must be rejected at compile time.
+  let (verifyThrownOut, verifyThrownCode) = gorgeEx(
+    "nim c --outdir:tests/verify tests/verify/test_verify_thrown.nim")
+  if verifyThrownCode == 0:
+    echo "FAIL: test_verify_thrown compiled (expected compile error)"
+    quit(1)
+  if verifyThrownOut.find("cannot be used inside verify:/assert:") < 0:
+    echo "FAIL: test_verify_thrown missing expected error"
+    echo verifyThrownOut
+    quit(1)
 
   # Lifecycle hook tests: beforeAll/afterAll/beforeEach/afterEach (bddy-07i).
   exec "nim c -r tests/lifecycle/test_lifecycle.nim"
