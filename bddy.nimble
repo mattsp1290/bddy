@@ -295,3 +295,9 @@ task test, "Run the test suite":
 
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
+
+task examples, "Compile all example files":
+  exec "nim c examples/basic.nim"
+  exec "nim c examples/data_driven.nim"
+  exec "nim c examples/lifecycle.nim"
+  exec "nim c examples/pure_functions.nim"
