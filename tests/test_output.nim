@@ -51,11 +51,14 @@ spec "output formatters":
   # (1) JUnit XML produced with correct root element structure
   it "JUnit XML contains testsuites root element":
     then:
+      junitRes.exitCode == 0
       junitRes.output.contains("<testsuites")
       junitRes.output.contains("<testsuite")
       junitRes.output.contains("</testsuites>")
 
-  # (4) Skipped test appears in JUnit XML with skipped element
-  it "Skipped test appears in JUnit XML":
+  # (4) Skipped test appears in JUnit XML with a <skipped> element.
+  # Must use "<skipped" (the element opener) not just "skipped" — the latter
+  # also matches the always-present skipped="N" count attribute (even when 0).
+  it "Skipped test appears in JUnit XML with skipped element":
     then:
-      junitRes.output.contains("skipped")
+      junitRes.output.contains("<skipped")
