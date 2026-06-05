@@ -51,5 +51,17 @@ task test, "Run the test suite":
   # Power-assert transformer structural (bootstrap) tests.
   exec "nim c -r tests/bootstrap/test_power_assert.nim"
 
+  # DSL spec/it macro acceptance tests (bddy-4f6).
+  exec "nim c -r tests/dsl/test_dsl.nim"
+
+  # DSL error-mode tests: unconsumed act exception → tsError, failing assertion → tsFailed.
+  # Binary records failures and exits 1 — verified here via gorgeEx.
+  exec "nim c --outdir:tests/dsl tests/dsl/test_dsl_err.nim"
+  let (dslErrOut, dslErrCode) = gorgeEx("tests/dsl/test_dsl_err")
+  if dslErrCode != 1:
+    echo "FAIL: test_dsl_err exited " & $dslErrCode & " (expected 1)"
+    if dslErrOut.len > 0: echo dslErrOut
+    quit(1)
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
