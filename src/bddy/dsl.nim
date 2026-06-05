@@ -56,6 +56,7 @@
 import macros
 import bddy/transform
 import bddy/where
+import bddy/lifecycle
 
 const passLabels    = ["given", "also"]
 const whereLabels   = ["where"]
@@ -125,10 +126,29 @@ proc buildOneTestCase(testName: NimNode, preBody, coreBody, finallyBody: NimNode
 
 macro spec*(name: string, body: untyped): untyped =
   ## Suite block: wraps it/xit calls with suite lifecycle signals.
+  ##
+  ## Lifecycle hooks (all optional, each takes an indented body):
+  ##   beforeAll:  runs once before all it blocks in this suite
+  ##   afterAll:   runs once after all it blocks (in finally — always runs)
+  ##   beforeEach: injected as given: into every it/xit in this suite
+  ##   afterEach:  injected as cleanup: into every it/xit in this suite
+  let hooks = extractLifecycleHooks(body)
+  let injected = injectHooks(hooks)
+
   result = newNimNode(nnkStmtList)
   result.add(newCall(ident("conductorSuiteStarted"), name))
-  for stmt in body:
-    result.add(stmt)
+
+  # beforeAll stmts run once before all it blocks
+  for s in hooks.beforeAll: result.add(s)
+
+  if hooks.afterAll.len > 0:
+    # afterAll stmts run in finally so they execute even when an it block raises
+    let finallyNode = newNimNode(nnkFinally)
+    for s in hooks.afterAll: finallyNode.add(s.copyNimTree())
+    result.add(newTree(nnkTryStmt, injected, finallyNode))
+  else:
+    for stmt in injected: result.add(stmt)
+
   result.add(newCall(ident("conductorSuiteEnded")))
 
 proc itImpl(name: NimNode, body: NimNode): NimNode =
