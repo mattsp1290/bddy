@@ -7,10 +7,11 @@
 ##   newTapFormatter(stream)   (programmable; caller owns the stream)
 ##   -d:bddyTap                (auto-registers to stdout)
 ##
-## Console/TAP stdout conflict: ConsoleFormatter does not auto-register, so with
-## only -d:bddyTap the sole output is pure TAP 13. When both formatters are active,
-## redirect ConsoleFormatter.stream to stderr (the field is public for this purpose).
-## The bddy-afc umbrella module wires this up automatically.
+## Console/TAP stdout conflict: bddy.nim auto-registers ConsoleFormatter unless
+## -d:bddyTap is set (a `when not defined(bddyTap)` guard in bddy.nim).
+## So with only -d:bddyTap the sole output is pure TAP 13.
+## When both formatters are active, redirect ConsoleFormatter.stream to stderr
+## (the field is public for this purpose).
 ##
 ## JS backend: not supported (no file I/O).
 

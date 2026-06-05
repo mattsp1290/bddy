@@ -125,5 +125,6 @@ else:
 
 proc addConsoleFormatter*(stream: File = stdout) =
   ## Register a new ConsoleFormatter with the global formatter registry.
-  ## Each call registers a new instance — avoid double-calling (duplicates output).
+  ## NOTE: bddy.nim auto-registers one at import time (unless -d:bddyTap).
+  ## Call resetOutputFormatters() first, or you will get double output.
   addOutputFormatter(newConsoleFormatter(stream))
