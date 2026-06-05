@@ -270,5 +270,10 @@ task test, "Run the test suite":
   # on demand via gorgeEx in test_output.nim itself.
   exec "nim c -r tests/test_output.nim"
 
+  # Self-hosted where: data table tests (bddy-5lu). Covers 7 scenarios:
+  # multi-column table, single-column, name interpolation, ## escape,
+  # mixed numeric types, [N] row index suffixes, beforeEach per row.
+  exec "nim c -r tests/test_where.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
