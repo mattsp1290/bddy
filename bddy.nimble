@@ -142,6 +142,26 @@ task test, "Run the test suite":
 
   # also: continuation block semantics (bddy-r1q).
   exec "nim c -r tests/also/test_also.nim"
+  exec "nim c --outdir:tests/also tests/also/test_also_fail.nim"
+  let (alsoFailOut, alsoFailCode) = gorgeEx("tests/also/test_also_fail")
+  if alsoFailCode != 1:
+    echo "FAIL: test_also_fail should exit 1, got " & $alsoFailCode
+    if alsoFailOut.len > 0: echo alsoFailOut
+    quit(1)
+  if alsoFailOut.find("also: fail path assertions passed") < 0:
+    echo "FAIL: test_also_fail assertions not reached"
+    echo alsoFailOut
+    quit(1)
+  # Compile-error check: thrown() in also: after verify: must be rejected at compile time.
+  let (alsoVerifyThrownOut, alsoVerifyThrownCode) = gorgeEx(
+    "nim c --outdir:tests/also tests/also/test_also_verify_thrown.nim")
+  if alsoVerifyThrownCode == 0:
+    echo "FAIL: test_also_verify_thrown compiled (expected compile error)"
+    quit(1)
+  if alsoVerifyThrownOut.find("cannot be used in also: after verify:/assert:") < 0:
+    echo "FAIL: test_also_verify_thrown missing expected error"
+    echo alsoVerifyThrownOut
+    quit(1)
 
   # Lifecycle hook tests: beforeAll/afterAll/beforeEach/afterEach (bddy-07i).
   exec "nim c -r tests/lifecycle/test_lifecycle.nim"
