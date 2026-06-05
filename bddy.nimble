@@ -51,5 +51,8 @@ task test, "Run the test suite":
   # Power-assert transformer structural (bootstrap) tests.
   exec "nim c -r tests/bootstrap/test_power_assert.nim"
 
+  # DSL spec/it macro acceptance tests (bddy-4f6).
+  exec "nim c -r tests/dsl/test_dsl.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
