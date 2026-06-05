@@ -3,12 +3,14 @@
 ## Import this module to get all public bddy symbols.
 
 import bddy/types
+import bddy/exceptions
 import bddy/runner
 import bddy/transform
 import bddy/dsl
 import bddy/formatters/console
 
 export types
+export exceptions
 export runner
 export transform
 export dsl

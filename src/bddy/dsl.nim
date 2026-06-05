@@ -54,6 +54,16 @@ const cleanupLabels = ["cleanup"]
 const actLabels     = ["act"]
 const assertLabels  = ["then", "verify", "assert"]
 
+proc containsThrownOrNotThrown(node: NimNode): bool =
+  ## Recursively checks whether node contains a thrown() or notThrown() call.
+  ## Used to emit a compile-time error when these appear without an act: block.
+  if node.kind in {nnkCall, nnkCommand} and node.len >= 1 and
+      node[0].kind == nnkIdent and node[0].strVal in ["thrown", "notThrown"]:
+    return true
+  for child in node:
+    if containsThrownOrNotThrown(child): return true
+  return false
+
 macro spec*(name: string, body: untyped): untyped =
   ## Suite block: wraps it/xit calls with suite lifecycle signals.
   result = newNimNode(nnkStmtList)
@@ -84,6 +94,7 @@ macro it*(name: string, body: untyped): untyped =
   var preBody     = newNimNode(nnkStmtList)
   var coreBody    = newNimNode(nnkStmtList)
   var finallyBody = newNimNode(nnkStmtList)
+  var hasActBlock = false
 
   # Declare bddyCaughtExc seam for thrown/notThrown rewrite.
   # {.used.} suppresses the unused-var hint when no act:/thrown: is present.
@@ -108,6 +119,7 @@ macro it*(name: string, body: untyped): untyped =
     elif label in cleanupLabels:
       for s in blockBody: finallyBody.add(s.copyNimTree())
     elif label in actLabels:
+      hasActBlock = true
       # Inner try/except: captures exceptions so then: can use thrown/notThrown
       let actStmts = blockBody.copyNimTree()
       let catchBranch = newTree(nnkExceptBranch,
@@ -116,6 +128,8 @@ macro it*(name: string, body: untyped): untyped =
           newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc"))))
       coreBody.add(newTree(nnkTryStmt, actStmts, catchBranch))
     elif label in assertLabels:
+      if not hasActBlock and containsThrownOrNotThrown(blockBody):
+        error("thrown()/notThrown() require an act: block in the same it: test", stmt)
       coreBody.add(transformThenBody(blockBody))
     else:
       error("unknown block label '" & label &
