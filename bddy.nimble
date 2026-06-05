@@ -263,5 +263,8 @@ task test, "Run the test suite":
   # header for the full scenario map. Fixtures compile on demand from gorgeEx.
   exec "nim c -r tests/test_core.nim"
 
+  # Self-hosted skip/xit tests (bddy-flo).
+  exec "nim c -r tests/test_skip.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
