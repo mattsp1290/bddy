@@ -55,11 +55,9 @@ const actLabels     = ["act"]
 const assertLabels  = ["then", "verify", "assert"]
 
 proc containsThrownOrNotThrown(node: NimNode): bool =
-  ## Recursively checks whether node contains a thrown() or notThrown() call.
-  ## Used to emit a compile-time error when these appear without an act: block.
-  if node.kind in {nnkCall, nnkCommand} and node.len >= 1 and
-      node[0].kind == nnkIdent and node[0].strVal in ["thrown", "notThrown"]:
-    return true
+  ## Recursively checks whether node contains a thrown(T) or notThrown(T) call.
+  ## Delegates to isThrownCall (same recognizer used by the rewriter in transform.nim).
+  if isThrownCall(node): return true
   for child in node:
     if containsThrownOrNotThrown(child): return true
   return false
@@ -94,7 +92,15 @@ macro it*(name: string, body: untyped): untyped =
   var preBody     = newNimNode(nnkStmtList)
   var coreBody    = newNimNode(nnkStmtList)
   var finallyBody = newNimNode(nnkStmtList)
+
+  # Pre-scan: determine whether any act: block exists before processing then: blocks.
+  # This ensures the "require an act: block" error is accurate regardless of source order.
   var hasActBlock = false
+  for stmt in body:
+    if stmt.kind in {nnkCall, nnkCommand} and stmt.len >= 2 and
+        stmt[0].kind == nnkIdent and stmt[0].strVal in actLabels:
+      hasActBlock = true
+      break
 
   # Declare bddyCaughtExc seam for thrown/notThrown rewrite.
   # {.used.} suppresses the unused-var hint when no act:/thrown: is present.
@@ -119,7 +125,6 @@ macro it*(name: string, body: untyped): untyped =
     elif label in cleanupLabels:
       for s in blockBody: finallyBody.add(s.copyNimTree())
     elif label in actLabels:
-      hasActBlock = true
       # Inner try/except: captures exceptions so then: can use thrown/notThrown
       let actStmts = blockBody.copyNimTree()
       let catchBranch = newTree(nnkExceptBranch,

@@ -32,7 +32,9 @@ proc isLiteralOperand(n: NimNode): bool =
   if n.kind in {nnkBracket, nnkCurly}: return true
   false
 
-proc isThrownCall(node: NimNode): bool =
+proc isThrownCall*(node: NimNode): bool =
+  ## Returns true when node is a thrown(T) or notThrown(T) call with one type arg.
+  ## Exported so dsl.nim can reuse this recognizer (single source of truth).
   node.kind in {nnkCall, nnkCommand} and
   node.len >= 2 and
   node[0].kind == nnkIdent and
