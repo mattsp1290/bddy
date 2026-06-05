@@ -32,5 +32,12 @@ task test, "Run the test suite":
     if passOut.len > 0: echo passOut
     quit(1)
 
+  exec "nim c --outdir:tests/exitcode tests/exitcode/test_exiterror.nim"
+  let (errorOut, errorCode) = gorgeEx("tests/exitcode/test_exiterror")
+  if errorCode != 1:
+    echo "FAIL: test_exiterror exited " & $errorCode & " (expected 1)"
+    if errorOut.len > 0: echo errorOut
+    quit(1)
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
