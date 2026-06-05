@@ -31,18 +31,25 @@ block:
   doAssert "my test" in got, "expected test name in: " & got
   doAssert "\xe2\x9c\x93" in got, "expected checkmark in: " & got
 
-# failing test prints checkpoints
+# failing test prints message (real production path — no failureOccurred call)
+# In real runs, the power-assert detail is in testResult.message (from AssertionDefect);
+# conductorFailureOccurred is never called, so pendingCheckpoints is always empty.
 block:
+  let msg = "tests/foo.nim(10, 3): Check failed: x == y\nx was 5"
   let got = captureConsole(proc(cf: ConsoleFormatter) =
     cf.testStarted("failing test")
-    cf.failureOccurred(
-      @["tests/foo.nim(10, 3): Check failed: x == y", "x was 5"],
-      @[], "")
-    cf.testEnded(TestResult(testName: "failing test", status: tsFailed,
-        message: "x == y")))
+    cf.testEnded(TestResult(testName: "failing test", status: tsFailed, message: msg)))
   doAssert "failing test" in got, "expected test name in: " & got
-  doAssert "Check failed: x == y" in got, "expected checkpoint in: " & got
+  doAssert "Check failed: x == y" in got, "expected check-style line in: " & got
   doAssert "x was 5" in got, "expected capture line in: " & got
+
+# failing test also prints via failureOccurred (future checkpoint path)
+block:
+  let got = captureConsole(proc(cf: ConsoleFormatter) =
+    cf.testStarted("failing via checkpoints")
+    cf.failureOccurred(@["tests/foo.nim(10, 3): Check failed: a == b"], @[], "")
+    cf.testEnded(TestResult(testName: "failing via checkpoints", status: tsFailed)))
+  doAssert "Check failed: a == b" in got, "checkpoint path: " & got
 
 # skipped test prints dash
 block:

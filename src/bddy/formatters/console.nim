@@ -1,6 +1,6 @@
 ## Console formatter for bddy test output.
 ## Prints suite/test names with ANSI color (when TTY detected) and
-## failure checkpoints in std/unittest check style.
+## failure messages in std/unittest check style.
 ##
 ## Color policy:
 ##   -d:bddyColor=auto  → color when stdout isatty (default)
@@ -8,16 +8,20 @@
 ##   -d:bddyColor=off   → never color
 ##
 ## The stream field defaults to stdout but can be set to stderr (see bddy-afc).
-## JS backend: std/terminal is unavailable; plain writeLine is used instead.
+##
+## JS backend note: this branch is forward-looking. The bddy framework currently
+## cannot compile to JS (runner.nim uses setProgramResult which is unavailable).
+## The JS branch is provided for future compatibility once runner.nim is guarded.
 
 import bddy/types
 import bddy/runner
+import std/strutils
 
 const bddyColor {.strdefine.} = "auto"
 
 when defined(js):
   type ConsoleFormatter* = ref object of OutputFormatter
-    ## Console formatter (JS backend — no ANSI color).
+    ## Console formatter (JS backend — no ANSI color; forward-looking).
     stream*: File
 
   proc newConsoleFormatter*(stream: File = stdout): ConsoleFormatter =
@@ -25,6 +29,9 @@ when defined(js):
 
   method suiteStarted*(f: ConsoleFormatter, suiteName: string) {.gcsafe.} =
     f.stream.writeLine("Suite: " & suiteName)
+
+  method suiteEnded*(f: ConsoleFormatter) {.gcsafe.} =
+    f.stream.writeLine("")
 
   method failureOccurred*(f: ConsoleFormatter, checkpoints: seq[string],
       captures: seq[AssertionCapture], stackTrace: string) {.gcsafe.} =
@@ -37,8 +44,9 @@ when defined(js):
       of tsFailed, tsError: "  \xe2\x9c\x97 "
       of tsSkipped:         "  - "
     f.stream.writeLine(marker & testResult.testName)
-    if testResult.status == tsError and testResult.message.len > 0:
-      f.stream.writeLine("    " & testResult.message)
+    if testResult.status in {tsFailed, tsError} and testResult.message.len > 0:
+      for line in testResult.message.splitLines():
+        f.stream.writeLine("    " & line)
 
 else:
   import std/terminal
@@ -56,7 +64,7 @@ else:
       of "off": false
       else:     isatty(stream)
     when defined(windows):
-      enableTrueColors()
+      if colored: enableTrueColors()
     ConsoleFormatter(colored: colored, stream: stream)
 
   method testStarted*(f: ConsoleFormatter, testName: string) {.gcsafe.} =
@@ -68,9 +76,12 @@ else:
     else:
       f.stream.writeLine("Suite: " & suiteName)
 
+  method suiteEnded*(f: ConsoleFormatter) {.gcsafe.} =
+    f.stream.writeLine("")
+
   method failureOccurred*(f: ConsoleFormatter, checkpoints: seq[string],
       captures: seq[AssertionCapture], stackTrace: string) {.gcsafe.} =
-    f.pendingCheckpoints = checkpoints
+    f.pendingCheckpoints.add(checkpoints)
 
   method testEnded*(f: ConsoleFormatter, testResult: TestResult) {.gcsafe.} =
     case testResult.status
@@ -86,21 +97,33 @@ else:
         f.stream.writeLine("  \xe2\x9c\x97 " & testResult.testName)
       for line in f.pendingCheckpoints:
         f.stream.writeLine("    " & line)
+      # Power-assert detail lives in testResult.message (set by the AssertionDefect
+      # message in transform.nim). Print each line indented so the check-style
+      # format matches std/unittest: "file(line,col): Check failed: expr\nval was X"
+      if testResult.message.len > 0:
+        for line in testResult.message.splitLines():
+          f.stream.writeLine("    " & line)
     of tsError:
       if f.colored:
         f.stream.styledWriteLine(fgRed, "  \xe2\x9c\x97 " & testResult.testName & " [ERROR]",
             resetStyle)
       else:
         f.stream.writeLine("  \xe2\x9c\x97 " & testResult.testName & " [ERROR]")
+      for line in f.pendingCheckpoints:
+        f.stream.writeLine("    " & line)
       if testResult.message.len > 0:
-        f.stream.writeLine("    " & testResult.message)
+        for line in testResult.message.splitLines():
+          f.stream.writeLine("    " & line)
     of tsSkipped:
       if f.colored:
         f.stream.styledWriteLine(fgYellow, "  - " & testResult.testName, resetStyle)
       else:
         f.stream.writeLine("  - " & testResult.testName)
+      if testResult.message.len > 0:
+        f.stream.writeLine("    " & testResult.message)
     f.pendingCheckpoints = @[]
 
 proc addConsoleFormatter*(stream: File = stdout) =
   ## Register a new ConsoleFormatter with the global formatter registry.
+  ## Each call registers a new instance — avoid double-calling (duplicates output).
   addOutputFormatter(newConsoleFormatter(stream))
