@@ -1,6 +1,12 @@
 nimcache/
 nimblecache/
 htmldocs/
+# Compiled test binaries: test_*.nim sources produce binaries named test_* (no extension).
+# The negation keeps .nim source files tracked. ALL test files must use the test_*.nim
+# naming convention — binaries from other names (spec_foo, foo_test) won't be ignored.
+tests/**/*.out
+tests/**/test_*
+!tests/**/*.nim
 
 # Beads / Dolt files (added by bd init)
 .dolt/
