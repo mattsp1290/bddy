@@ -13,9 +13,15 @@
 ## verify:/assert: — combined act+then shorthand for pure-function testing;
 ##   mutually exclusive with act: and then:; thrown()/notThrown() are not allowed
 ##   (the fused block cannot separate raising from asserting — use act:/then: instead).
+## also: — continuation; inherits the transformation mode of the most recently
+##   mode-setting block (given:/act:/then:/verify:); where:/cleanup: do not set mode.
+##   given: → plain setup; act: → captured action (first exception wins);
+##   then: → power-asserted (thrown()/notThrown() valid if act: present);
+##   verify: → power-asserted (thrown()/notThrown() rejected — no exception seam).
 ## act: exceptions are captured into `bddyCaughtExc` for thrown/notThrown.
 ## `when` is a Nim keyword and cannot be a bare block label; use `act:` instead.
-## Scope: only given/also vars are block-wide and visible in cleanup:.
+## Scope: only given: vars (and also: following given:) are block-wide; act:/then:/also:
+##   (in act/then mode) vars live in coreBody and are not visible in cleanup:.
 ##   where: column bindings are prepended before given: so they are also visible.
 ##   act/then/unlabeled vars live inside the inner try and are not visible there.
 ##   Declare vars in given: if they need to be accessed in cleanup:.
@@ -61,7 +67,8 @@ import bddy/transform
 import bddy/where
 import bddy/lifecycle
 
-const passLabels    = ["given", "also"]
+const passLabels    = ["given"]
+const alsoLabels    = ["also"]
 const whereLabels   = ["where"]
 const cleanupLabels = ["cleanup"]
 const actLabels     = ["act"]
@@ -214,6 +221,9 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
   var hasVerifyBlock = false   ## track verify:/assert: to enforce mutual-exclusion
   var hasThenBlock   = false   ## track then: to enforce mutual-exclusion with verify:
 
+  type AlsoMode = enum amNone, amGiven, amAct, amThen, amVerify
+  var alsoMode = amNone        ## context for also: continuation dispatch
+
   for stmt in body:
     # Guard: skip nodes that cannot be block-label calls (e.g. if/for, non-ident heads).
     # Block labels always end with an nnkStmtList (the indented body after the colon);
@@ -227,6 +237,7 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
     let blockBody = stmt[^1]
     if label in passLabels:
       for s in blockBody: preBody.add(s)
+      alsoMode = amGiven
     elif label in whereLabels:
       if hasWhereTable:
         error("only one where: block per it test is allowed", stmt)
@@ -234,6 +245,7 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
       hasWhereTable = true
     elif label in cleanupLabels:
       for s in blockBody: finallyBody.add(s.copyNimTree())
+      # cleanup: does not set alsoMode — a following also: inherits from the prior mode
     elif label in actLabels:
       if hasVerifyBlock:
         error("act: cannot coexist with verify:/assert: in the same it test; " &
@@ -251,6 +263,7 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
         newTree(nnkStmtList,
           newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc"))))
       coreBody.add(newTree(nnkTryStmt, actStmts, skipPassthrough, catchBranch))
+      alsoMode = amAct
     elif label in verifyLabels:
       # verify:/assert: — combined act+then shorthand for pure-function testing.
       # Cannot coexist with a separate act: or then: block.
@@ -275,6 +288,7 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
         ident("BddySkipError"),
         newTree(nnkStmtList, newTree(nnkRaiseStmt, newEmptyNode())))
       coreBody.add(newTree(nnkTryStmt, verifyStmts, skipPassthrough))
+      alsoMode = amVerify  ## verify: has no exception seam — also: must reject thrown()
     elif label in assertLabels:
       if hasVerifyBlock:
         error("then: cannot coexist with verify:/assert: in the same it test; " &
@@ -283,6 +297,41 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
       if not hasActBlock and containsThrownOrNotThrown(blockBody):
         error("thrown()/notThrown() require an act: block in the same it: test", stmt)
       coreBody.add(transformThenBody(blockBody))
+      alsoMode = amThen
+    elif label in alsoLabels:
+      # Continuation: inherits the transformation mode of the most recently
+      # mode-setting block (given/act/then/verify); where:/cleanup: do not affect mode.
+      # Does not update alsoMode.
+      case alsoMode
+      of amNone, amGiven:
+        for s in blockBody: preBody.add(s)
+      of amAct:
+        # also: extends the act phase. Capture-if-nil: the first raised exception
+        # wins so that a subsequent also: raise cannot overwrite the act: exception.
+        let alsoStmts = blockBody.copyNimTree()
+        let skipPassthrough = newTree(nnkExceptBranch,
+          ident("BddySkipError"),
+          newTree(nnkStmtList, newTree(nnkRaiseStmt, newEmptyNode())))
+        let captureIfNil = newTree(nnkIfStmt,
+          newTree(nnkElifBranch,
+            newTree(nnkInfix, ident("=="), ident("bddyCaughtExc"), newNilLit()),
+            newTree(nnkStmtList,
+              newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc")))))
+        let catchBranch = newTree(nnkExceptBranch,
+          newTree(nnkInfix, ident("as"), ident("Exception"), ident("bddyActExc")),
+          newTree(nnkStmtList, captureIfNil))
+        coreBody.add(newTree(nnkTryStmt, alsoStmts, skipPassthrough, catchBranch))
+      of amThen:
+        # also: extends assertion phase after then: — act: seam present, thrown() valid.
+        if not hasActBlock and containsThrownOrNotThrown(blockBody):
+          error("thrown()/notThrown() require an act: block in the same it: test", stmt)
+        coreBody.add(transformThenBody(blockBody))
+      of amVerify:
+        # also: extends assertion phase after verify: — no exception seam, thrown() banned.
+        if containsThrownOrNotThrown(blockBody):
+          error("thrown()/notThrown() cannot be used in also: after verify:/assert:; " &
+                "use a separate act:/then: pair for exception testing", stmt)
+        coreBody.add(transformThenBody(blockBody))
     else:
       error("unknown block label '" & label &
             "', expected: given/act/then/verify/assert/also/where/cleanup", stmt)
