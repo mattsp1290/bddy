@@ -23,3 +23,9 @@ export skip
 export console
 export junit
 export tap
+
+# Auto-register ConsoleFormatter unless TAP is active (stdout conflict).
+# When -d:bddyTap is set, tap.nim already auto-registers TapFormatter to stdout;
+# registering ConsoleFormatter on top would corrupt TAP stream parsing.
+when not defined(bddyTap):
+  addOutputFormatter(newConsoleFormatter())
