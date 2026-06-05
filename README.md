@@ -34,10 +34,8 @@ spec "Calculator":
     given:
       let a = 3
       let b = 4
-    act:
-      let result = a + b
-    then:
-      result == 7
+    verify:
+      a + b == 7
 ```
 
 Run with:
@@ -55,8 +53,8 @@ nim c -r mytest.nim
 | `spec` | Declares a test suite. Suites can be nested. |
 | `it` | Declares a single test case. |
 | `xit` | Marks a test as pending/skipped. Body is still type-checked at compile time. |
-| `given` | Setup block — vars are in scope for all subsequent blocks including `cleanup`. |
-| `act` | Code-under-test block. Exceptions are captured for `thrown`/`notThrown`; first exception wins. |
+| `given` | Setup block — vars are in scope for all subsequent blocks including `cleanup`. Any variable that must be read after `act:` (in `then:` or `cleanup:`) **must be declared here**; vars declared inside `act:` are scoped to its exception-capture try and are not visible to later blocks. |
+| `act` | Code-under-test block. Exceptions are captured for `thrown`/`notThrown`; first exception wins. Declare cross-phase vars in `given:`, not here. |
 | `then` | Assertion block. All statements are power-asserted. Requires a separate `act` for `thrown`/`notThrown`. |
 | `verify` / `assert` | Combined act+then shorthand for pure-function testing. Mutually exclusive with `act`/`then`. `thrown`/`notThrown` are not allowed (no exception seam). |
 | `also` | Continuation block. Inherits the mode of the most recent mode-setting block (`given`, `act`, `then`, or `verify`). |
@@ -93,10 +91,11 @@ it "pop on empty stack raises IndexDefect":
 it "multi-step setup":
   given:
     var db = openTestDb()
+    var users: seq[string]    # declared in given: so it is visible in then: and also:
   also:
     db.seed(@["alice", "bob"])   # still plain setup
   act:
-    let users = db.list()
+    users = db.list()         # assign (not redeclare) — let/var in act: are not visible after
   then:
     users.len == 2
   also:
@@ -149,7 +148,7 @@ spec "fizzbuzz":
       15 | "FizzBuzz"
 ```
 
-The `#colName` pattern in the test name is interpolated with each row's value at macro expansion time. `##` escapes to a literal `#`.
+The `#colName` pattern in the test name is interpolated with each row's value at macro expansion time using `repr`, so string cells appear quoted (`"Fizz"`, not `Fizz`). `##` escapes to a literal `#`. Each generated test case also gets a `[i]` row-index suffix to keep names unique (e.g. `fizzbuzz(3) == "Fizz" [1]`).
 
 ### Operator precedence in `where` cells
 
@@ -197,6 +196,10 @@ No special annotation is required. The name resolution is purely lexical and han
 Hooks apply to all `it` blocks inside their enclosing `spec`. Nested `spec` hooks run outer-before-inner (setup) and inner-before-outer (teardown).
 
 ```nim
+# Requires a module-level declaration — see examples/lifecycle.nim for full type/proc definitions:
+# type Cache = object ...
+# var cache: Cache
+
 spec "Cache with lifecycle hooks":
   beforeAll:
     cache = Cache()       # runs once before the first test
@@ -251,19 +254,22 @@ bddy tests are compiled Nim binaries, so you can instrument them with gcov/lcov 
 
 ### Compile with coverage instrumentation
 
+Redirect the nimcache to a known local path so lcov can find the `.gcno`/`.gcda` files (Nim writes them into the nimcache, not the working directory):
+
 ```bash
 nim c \
   --debugger:native \
   --passC:--coverage \
   --passL:--coverage \
+  --nimcache:./nimcache \
   -r mytest.nim
 ```
 
 ### Generate an HTML report with lcov
 
 ```bash
-# Collect coverage data
-lcov --capture --directory . --output-file coverage.info
+# Collect coverage data from the nimcache
+lcov --capture --directory ./nimcache --output-file coverage.info
 
 # Remove system/Nim stdlib noise
 lcov --remove coverage.info '/usr/*' '*/nimcache/*' --output-file coverage.info
@@ -281,12 +287,20 @@ See the [nim-code-coverage guide](https://hookrace.net/blog/nim-code-coverage/) 
 
 ### GitHub Actions (dorny/test-reporter)
 
+Nim is not preinstalled on GitHub Actions runners; add a toolchain step. Pin action SHAs to match supply-chain policy (replace `<sha>` with the commit SHA for the version you want):
+
 ```yaml
+- name: Setup Nim
+  uses: jiro4989/setup-nim-action@<sha>  # e.g. cb1fc1270b117457dd0d9f610ec981fad3369cec for v2.3.0
+  with:
+    nim-version: '2.0.0'
+    repo-token: ${{ secrets.GITHUB_TOKEN }}
+
 - name: Run tests and produce JUnit report
   run: nim c -r -d:bddyJunit=test-results.xml tests/mytest.nim
 
 - name: Upload test results artifact
-  uses: actions/upload-artifact@v4
+  uses: actions/upload-artifact@<sha>  # e.g. ea165f8d65b6e75b540449e92b4886f43607fa02 for v4.6.2
   if: ${{ !cancelled() }}
   with:
     name: test-results
@@ -294,7 +308,7 @@ See the [nim-code-coverage guide](https://hookrace.net/blog/nim-code-coverage/) 
     if-no-files-found: warn
 
 - name: Report test results
-  uses: dorny/test-reporter@v1
+  uses: dorny/test-reporter@<sha>  # e.g. 3eeb9fc888e82e8be2fb356bbeec2750231672bc for v1
   if: ${{ !cancelled() }}
   with:
     name: Tests
@@ -303,12 +317,15 @@ See the [nim-code-coverage guide](https://hookrace.net/blog/nim-code-coverage/) 
     fail-on-error: false
 ```
 
-The `fail-on-error: false` on the reporter step keeps the reporter from masking the actual test step failure.
+The `fail-on-error: false` on the reporter step keeps the reporter from masking the actual test step failure. See the project's own [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for a complete working example with pinned SHAs.
 
 ### GitLab CI
 
+Use a Nim image; Nim is not available in the default `ruby` image:
+
 ```yaml
 test:
+  image: nimlang/nim:2.0.0
   script:
     - nim c -r -d:bddyJunit=test-results.xml tests/mytest.nim
   artifacts:
@@ -321,13 +338,20 @@ GitLab parses the JUnit report and surfaces per-test pass/fail in the MR UI.
 
 ### CircleCI
 
-```yaml
-- run:
-    name: Run tests
-    command: nim c -r -d:bddyJunit=test-results.xml tests/mytest.nim
+Specify a Nim executor; the default Docker images do not include Nim:
 
-- store_test_results:
-    path: test-results.xml
+```yaml
+jobs:
+  test:
+    docker:
+      - image: nimlang/nim:2.0.0
+    steps:
+      - checkout
+      - run:
+          name: Run tests
+          command: nim c -r -d:bddyJunit=test-results.xml tests/mytest.nim
+      - store_test_results:
+          path: test-results.xml
 ```
 
 `store_test_results` picks up JUnit-format XML and adds test insights to the CircleCI dashboard.
