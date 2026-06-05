@@ -10,20 +10,24 @@ tests/**/*.out
 tests/**/test_*
 !tests/**/*.nim
 
-# Compiled module binaries from ad-hoc `nim c src/...` invocations
+# Compiled module binaries from ad-hoc `nim c src/...` invocations.
+# The extensionless binary entries below match both files and directories — the
+# negation guard ensures .nim sources are never hidden if a module becomes a package.
 src/**/*.out
 src/bddy/formatters/console
 src/bddy/runner
 src/bddy/types
-src/bddy.out
+!src/**/*.nim
 
 # Coverage artifacts (gcov/lcov pipeline)
 *.gcda
 *.gcno
 *.gcov
 
-# JUnit XML output (-d:bddyJunit:...)
-*.xml
+# JUnit XML output (-d:bddyJunit:path/to/output.xml)
+# Scope to test-results/ so legitimate XML (CI configs, fixtures) remains trackable.
+# Add `!path/to/tracked.xml` negations if needed in future.
+test-results/**/*.xml
 
 # macOS filesystem noise
 .DS_Store
