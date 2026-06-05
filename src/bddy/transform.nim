@@ -132,12 +132,29 @@ proc transformLetSection(node: NimNode): NimNode =
   ## each binding so the seam ident is substituted before the let is emitted.
   ## Binding semantics: thrown(T) yields ref Exception (or nil); notThrown(T)
   ## yields bool — binding notThrown to a let is unusual but not rejected here.
-  result = node.copyNimTree()
-  for identDef in result:
+  ## For thrown(T) bindings, emits `if varName != nil: bddyCaughtExc = nil`
+  ## after the let to mark the seam consumed. Returns nnkStmtList when clearing
+  ## is needed; nnkLetSection otherwise (transformThenBody flattens both).
+  let letSection = node.copyNimTree()
+  var clearStmts: seq[NimNode]
+  for identDef in letSection:
     if identDef.kind == nnkIdentDefs:
       let rhs = identDef[2]
       if isThrownCall(rhs):
         identDef[2] = rewriteThrownExpr(rhs)
+        if rhs[0].strVal == "thrown":
+          let varName = identDef[0].copyNimTree()
+          let caughtExc = ident("bddyCaughtExc")
+          clearStmts.add(quote do:
+            if `varName` != nil:
+              `caughtExc` = nil)
+  if clearStmts.len > 0:
+    result = newNimNode(nnkStmtList)
+    result.add(letSection)
+    for s in clearStmts:
+      result.add(s)
+  else:
+    result = letSection
 
 proc transformStmt(stmt: NimNode): NimNode =
   case stmt.kind
@@ -164,6 +181,7 @@ proc transformStmt(stmt: NimNode): NimNode =
         return quote do:
           if not (`caughtExc` != nil and `caughtExc` of `excType`):
             raise newException(AssertionDefect, `thrownMsg`)
+          `caughtExc` = nil
       else:
         return quote do:
           if not (`caughtExc` == nil or not (`caughtExc` of `excType`)):
@@ -187,6 +205,12 @@ proc transformThenBody*(body: NimNode): NimNode =
   ## Rewrites each top-level statement in a then:/verify: stmtList for
   ## power assertions. Comparison infix expressions capture LHS/RHS values;
   ## thrown/notThrown calls are rewritten to reference the bddyCaughtExc seam.
+  ## transformLetSection may return nnkStmtList (let + seam-clear); flatten it.
   result = newNimNode(nnkStmtList)
   for stmt in body:
-    result.add(transformStmt(stmt))
+    let transformed = transformStmt(stmt)
+    if transformed.kind == nnkStmtList:
+      for child in transformed:
+        result.add(child)
+    else:
+      result.add(transformed)

@@ -47,6 +47,14 @@ spec "DSL acceptance":
     then:
       notThrown(KeyError)
 
+  it "let e = thrown(T) binds exception and clears seam":
+    act:
+      raise newException(KeyError, "binding test")
+    then:
+      let e = thrown(KeyError)
+      e != nil
+      e.msg == "binding test"
+
   xit "pending test is skipped without running body":
     then:
       1 == 2  # would fail if executed
@@ -63,8 +71,8 @@ doAssert suites[0] == "DSL acceptance",
   "wrong suite name: " & suites[0]
 
 # Test count and names
-doAssert results.len == 5,
-  "expected 5 test results, got " & $results.len
+doAssert results.len == 6,
+  "expected 6 test results, got " & $results.len
 
 doAssert results[0].status == tsOk,
   "test 1 should pass, got " & $results[0].status
@@ -80,7 +88,10 @@ doAssert results[2].status == tsOk,
 doAssert results[3].status == tsOk,
   "notThrown(KeyError) should pass, got " & $results[3].status
 
-doAssert results[4].status == tsSkipped,
-  "xit test should be skipped, got " & $results[4].status
+doAssert results[4].status == tsOk,
+  "let e = thrown(T) should pass, got " & $results[4].status
+
+doAssert results[5].status == tsSkipped,
+  "xit test should be skipped, got " & $results[5].status
 
 echo "all dsl acceptance tests passed"
