@@ -5,6 +5,13 @@
 ## Seam contract: uses the fixed ident "bddyCaughtExc" (not genSym) to
 ## reference the exception captured by the enclosing act:/try-except.
 ## exceptions.nim (bddy-5iz) must bind the same name.
+##
+## Scope: top-level statements only. Assertions nested inside if/for/block
+## bodies are not power-asserted.
+## Void-return escape hatch: wrap side-effecting calls with `discard` so they
+## are not wrapped by wrapBoolAssertion (e.g. `discard sideEffect()`).
+## Failure message format: uses doAssert-style messages for now; structured
+## output (AssertionCapture, lineInfo) belongs to bddy-dj2.
 import macros
 
 const comparisonOps = ["==", "!=", "<", "<=", ">", ">=",
@@ -73,6 +80,8 @@ proc wrapInfixAssertion(node: NimNode): NimNode =
 proc transformLetSection(node: NimNode): NimNode =
   ## Pass nnkLetSection through, but rewrite thrown/notThrown on the RHS of
   ## each binding so the seam ident is substituted before the let is emitted.
+  ## Binding semantics: thrown(T) yields ref Exception (or nil); notThrown(T)
+  ## yields bool — binding notThrown to a let is unusual but not rejected here.
   result = node.copyNimTree()
   for identDef in result:
     if identDef.kind == nnkIdentDefs:
@@ -89,7 +98,12 @@ proc transformStmt(stmt: NimNode): NimNode =
         # RHS is a type expression, not a value — skip LHS/RHS capture
         return wrapBoolAssertion(stmt)
       return wrapInfixAssertion(stmt)
-    return stmt
+    # Non-comparison infix (and/or/xor etc.) — wrap as unit; short-circuit is preserved
+    # because wrapBoolAssertion does not pre-evaluate operands.
+    return wrapBoolAssertion(stmt)
+  of nnkIdent, nnkPar:
+    # Bare bool ident (e.g. `isReady`) or parenthesised expression.
+    return wrapBoolAssertion(stmt)
   of nnkCall, nnkCommand:
     # Check thrown/notThrown BEFORE generic bool-call wrap (ordering-dependent)
     if isThrownCall(stmt):
