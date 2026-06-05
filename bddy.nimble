@@ -108,6 +108,38 @@ task test, "Run the test suite":
   # skip() proc and xit macro tests (bddy-klb).
   exec "nim c -r tests/skip/test_skip.nim"
 
+  # verify:/assert: combined act+then tests (bddy-70m).
+  exec "nim c -r tests/verify/test_verify.nim"
+  exec "nim c --outdir:tests/verify tests/verify/test_verify_fail.nim"
+  let (verifyFailOut, verifyFailCode) = gorgeEx("tests/verify/test_verify_fail")
+  if verifyFailCode != 1:
+    echo "FAIL: test_verify_fail should exit 1, got " & $verifyFailCode
+    if verifyFailOut.len > 0: echo verifyFailOut
+    quit(1)
+  if verifyFailOut.find("verify fail path assertions passed") < 0:
+    echo "FAIL: test_verify_fail assertions not reached"
+    echo verifyFailOut
+    quit(1)
+  let (verifyConflictOut, verifyConflictCode) = gorgeEx(
+    "nim c --outdir:tests/verify tests/verify/test_verify_conflict.nim")
+  if verifyConflictCode == 0:
+    echo "FAIL: test_verify_conflict compiled (expected compile error)"
+    quit(1)
+  if verifyConflictOut.find("cannot coexist with act:") < 0:
+    echo "FAIL: test_verify_conflict missing expected error"
+    echo verifyConflictOut
+    quit(1)
+  # Compile-error check: thrown() inside verify: must be rejected at compile time.
+  let (verifyThrownOut, verifyThrownCode) = gorgeEx(
+    "nim c --outdir:tests/verify tests/verify/test_verify_thrown.nim")
+  if verifyThrownCode == 0:
+    echo "FAIL: test_verify_thrown compiled (expected compile error)"
+    quit(1)
+  if verifyThrownOut.find("cannot be used inside verify:/assert:") < 0:
+    echo "FAIL: test_verify_thrown missing expected error"
+    echo verifyThrownOut
+    quit(1)
+
   # Lifecycle hook tests: beforeAll/afterAll/beforeEach/afterEach (bddy-07i).
   exec "nim c -r tests/lifecycle/test_lifecycle.nim"
   # Verify afterAll/afterEach run even when a test fails (exits 1 intentionally).

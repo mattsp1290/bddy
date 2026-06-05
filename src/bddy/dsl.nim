@@ -8,8 +8,11 @@
 ##     cleanup: <teardown — runs in try/finally inside block, sees given: vars>
 ##     where:  <pipe-table — generates N independent test cases, one per data row>
 ##
-## Block labels: given, act, then/verify/assert, also, where, cleanup.
-## then:/verify:/assert: are power-assert transformed.
+## Block labels: given, act, then, verify/assert, also, where, cleanup.
+## then: — power-assert assertions; requires separate act: for thrown()/notThrown().
+## verify:/assert: — combined act+then shorthand for pure-function testing;
+##   mutually exclusive with act: and then:; thrown()/notThrown() are not allowed
+##   (the fused block cannot separate raising from asserting — use act:/then: instead).
 ## act: exceptions are captured into `bddyCaughtExc` for thrown/notThrown.
 ## `when` is a Nim keyword and cannot be a bare block label; use `act:` instead.
 ## Scope: only given/also vars are block-wide and visible in cleanup:.
@@ -62,7 +65,8 @@ const passLabels    = ["given", "also"]
 const whereLabels   = ["where"]
 const cleanupLabels = ["cleanup"]
 const actLabels     = ["act"]
-const assertLabels  = ["then", "verify", "assert"]
+const assertLabels  = ["then"]
+const verifyLabels  = ["verify", "assert"]  ## combined act+then for pure-function testing
 
 proc containsThrownOrNotThrown(node: NimNode): bool =
   ## Recursively checks whether node contains a thrown(T) or notThrown(T) call.
@@ -181,13 +185,21 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
   var hasWhereTable = false
   var whereTable: WhereTable
 
-  # Pre-scan: determine whether any act: block exists before processing then: blocks.
-  var hasActBlock = false
+  # Pre-scan: track explicit act: and verify:/assert: blocks separately.
+  # hasActBlock = true means then: may use thrown()/notThrown().
+  # hasExplicitActBlock is used for the verify: mutual-exclusion check.
+  var hasActBlock = false         ## true if act: OR verify:/assert: present
+  var hasExplicitActBlock = false ## true only if explicit act: present
   for stmt in body:
     if stmt.kind in {nnkCall, nnkCommand} and stmt.len >= 2 and
-        stmt[0].kind == nnkIdent and stmt[0].strVal in actLabels:
-      hasActBlock = true
-      break
+        stmt[0].kind == nnkIdent and stmt[^1].kind == nnkStmtList:
+      if stmt[0].strVal in actLabels:
+        hasActBlock = true
+        hasExplicitActBlock = true
+        break
+      elif stmt[0].strVal in verifyLabels:
+        hasActBlock = true
+        # don't break — keep scanning for an act: block (which would be a conflict)
 
   # Declare bddyCaughtExc seam for thrown/notThrown rewrite.
   # {.used.} suppresses the unused-var hint when no act:/thrown: is present.
@@ -198,6 +210,9 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
         newTree(nnkPragma, ident("used"))),
       newTree(nnkRefTy, ident("Exception")),
       newNilLit())))
+
+  var hasVerifyBlock = false   ## track verify:/assert: to enforce mutual-exclusion
+  var hasThenBlock   = false   ## track then: to enforce mutual-exclusion with verify:
 
   for stmt in body:
     # Guard: skip nodes that cannot be block-label calls (e.g. if/for, non-ident heads).
@@ -220,6 +235,9 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
     elif label in cleanupLabels:
       for s in blockBody: finallyBody.add(s.copyNimTree())
     elif label in actLabels:
+      if hasVerifyBlock:
+        error("act: cannot coexist with verify:/assert: in the same it test; " &
+              "use either act:/then: or verify:/assert:, not both", stmt)
       # Inner try/except: captures exceptions so then: can use thrown/notThrown.
       # BddySkipError is re-raised before the generic Exception capture so that
       # skip() inside act: propagates to the outer skipBranch (tsSkipped) rather
@@ -233,7 +251,35 @@ proc itImpl(name: NimNode, body: NimNode): NimNode =
         newTree(nnkStmtList,
           newTree(nnkAsgn, ident("bddyCaughtExc"), ident("bddyActExc"))))
       coreBody.add(newTree(nnkTryStmt, actStmts, skipPassthrough, catchBranch))
+    elif label in verifyLabels:
+      # verify:/assert: — combined act+then shorthand for pure-function testing.
+      # Cannot coexist with a separate act: or then: block.
+      # thrown()/notThrown() rejected at compile time: the fused block cannot
+      # separate raising from asserting, so they would always be degenerate.
+      if hasVerifyBlock:
+        error("only one verify:/assert: block per it test is allowed", stmt)
+      if hasExplicitActBlock:
+        error("verify:/assert: cannot coexist with act: in the same it test; " &
+              "use either act:/then: or verify:/assert:, not both", stmt)
+      if hasThenBlock:
+        error("verify:/assert: cannot coexist with then: in the same it test; " &
+              "use either act:/then: or verify:/assert:, not both", stmt)
+      if containsThrownOrNotThrown(blockBody):
+        error("thrown()/notThrown() cannot be used inside verify:/assert:; " &
+              "use a separate act:/then: pair for exception testing", stmt)
+      hasVerifyBlock = true
+      # BddySkipError passthrough only; no generic catch — non-skip exceptions
+      # propagate to the outer handler (AssertionDefect → tsFailed, others → tsError).
+      let verifyStmts = transformThenBody(blockBody)
+      let skipPassthrough = newTree(nnkExceptBranch,
+        ident("BddySkipError"),
+        newTree(nnkStmtList, newTree(nnkRaiseStmt, newEmptyNode())))
+      coreBody.add(newTree(nnkTryStmt, verifyStmts, skipPassthrough))
     elif label in assertLabels:
+      if hasVerifyBlock:
+        error("then: cannot coexist with verify:/assert: in the same it test; " &
+              "use either act:/then: or verify:/assert:, not both", stmt)
+      hasThenBlock = true
       if not hasActBlock and containsThrownOrNotThrown(blockBody):
         error("thrown()/notThrown() require an act: block in the same it: test", stmt)
       coreBody.add(transformThenBody(blockBody))
