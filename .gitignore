@@ -28,6 +28,8 @@ src/bddy/types
 # Scope to test-results/ so legitimate XML (CI configs, fixtures) remains trackable.
 # Add `!path/to/tracked.xml` negations if needed in future.
 test-results/**/*.xml
+# Ephemeral JUnit XML produced by gorgeEx in tests/test_output.nim
+tests/core/junit_out.xml
 
 # macOS filesystem noise
 .DS_Store

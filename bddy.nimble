@@ -266,5 +266,9 @@ task test, "Run the test suite":
   # Self-hosted skip/xit tests (bddy-flo).
   exec "nim c -r tests/test_skip.nim"
 
+  # Self-hosted output formatter tests (bddy-g53). Fixtures are compiled
+  # on demand via gorgeEx in test_output.nim itself.
+  exec "nim c -r tests/test_output.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
