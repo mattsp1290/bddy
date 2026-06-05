@@ -39,5 +39,8 @@ task test, "Run the test suite":
     if errorOut.len > 0: echo errorOut
     quit(1)
 
+  # Conductor dispatch tests.
+  exec "nim c -r tests/conductor/test_conductor.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
