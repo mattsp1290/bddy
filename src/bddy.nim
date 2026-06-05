@@ -6,6 +6,7 @@ import bddy/types
 import bddy/exceptions
 import bddy/runner
 import bddy/transform
+import bddy/lifecycle
 import bddy/dsl
 import bddy/skip
 import bddy/formatters/console
@@ -16,6 +17,7 @@ export types
 export exceptions
 export runner
 export transform
+export lifecycle
 export dsl
 export skip
 export console

@@ -56,6 +56,7 @@
 import macros
 import bddy/transform
 import bddy/where
+import bddy/lifecycle
 
 const passLabels    = ["given", "also"]
 const whereLabels   = ["where"]
@@ -125,11 +126,41 @@ proc buildOneTestCase(testName: NimNode, preBody, coreBody, finallyBody: NimNode
 
 macro spec*(name: string, body: untyped): untyped =
   ## Suite block: wraps it/xit calls with suite lifecycle signals.
+  ##
+  ## Lifecycle hooks (all optional, each takes an indented body):
+  ##   beforeAll:  runs once before all it blocks in this suite
+  ##   afterAll:   runs once after all it blocks (in finally — runs even on test failure)
+  ##   beforeEach: injected as given: into every it/xit in this suite
+  ##   afterEach:  injected as cleanup: into every it/xit in this suite
+  ##
+  ## Exception contract:
+  ##   conductorSuiteEnded() always fires (outer finally).
+  ##   afterAll always fires after the it blocks (inner finally), even if tests fail
+  ##   or error — but NOT if beforeAll raises (setup incomplete → teardown skipped).
+  ##   beforeEach/afterEach use the same semantics as given:/cleanup: inside it:.
+  ##   Hooks only inject into top-level it/xit calls; hooks do not propagate into
+  ##   it calls nested inside for/block/when (a known limitation).
+  let hooks = extractLifecycleHooks(body)
+  let injected = injectHooks(hooks)
+
+  # Build inner body: beforeAll stmts followed by the (optionally finally-wrapped) it blocks.
+  var innerBody = newNimNode(nnkStmtList)
+  for s in hooks.beforeAll: innerBody.add(s.copyNimTree())
+
+  if hooks.afterAll.len > 0:
+    # afterAll stmts run in finally so they execute even when a test fails/errors
+    let finallyNode = newNimNode(nnkFinally)
+    for s in hooks.afterAll: finallyNode.add(s.copyNimTree())
+    innerBody.add(newTree(nnkTryStmt, injected, finallyNode))
+  else:
+    for stmt in injected: innerBody.add(stmt)
+
+  # Outer finally: conductorSuiteEnded always fires, even if beforeAll raises.
   result = newNimNode(nnkStmtList)
   result.add(newCall(ident("conductorSuiteStarted"), name))
-  for stmt in body:
-    result.add(stmt)
-  result.add(newCall(ident("conductorSuiteEnded")))
+  let outerFinallyNode = newNimNode(nnkFinally)
+  outerFinallyNode.add(newCall(ident("conductorSuiteEnded")))
+  result.add(newTree(nnkTryStmt, innerBody, outerFinallyNode))
 
 proc itImpl(name: NimNode, body: NimNode): NimNode =
   ## Test case block.
