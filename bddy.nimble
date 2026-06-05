@@ -258,5 +258,13 @@ task test, "Run the test suite":
     echo noActOut2
     quit(1)
 
+  # Self-hosted core DSL tests (bddy-4du): scenarios 1,3,4,6,8,9 inline;
+  # scenarios 2,5,7 via compile-time gorgeEx of failure fixtures.
+  # Pre-compile the fixtures so gorgeEx hits cached artifacts on reruns.
+  exec "nim c --outdir:tests/core tests/core/fixture_fail_then.nim"
+  exec "nim c --outdir:tests/core tests/core/fixture_unasserted_exc.nim"
+  exec "nim c --outdir:tests/core tests/core/fixture_cleanup_on_fail.nim"
+  exec "nim c -r tests/test_core.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
