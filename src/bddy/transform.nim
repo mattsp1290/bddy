@@ -13,11 +13,24 @@
 ## Failure message format: std/unittest check format:
 ##   file(line, col): Check failed: <expr>
 ##   <sub-expr> was <value>  -- one line per non-literal captured operand
-## Literal operands (nnkLiterals) are skipped; "1 was 1" is noise.
+## Literal operands are skipped; "1 was 1" is noise. "Literal" is broader than
+## nnkLiterals: includes true/false (nnkIdent), array/set constructors (nnkBracket/
+## nnkCurly). The embedded lineInfo path is absolute (build-machine specific).
+## AssertionDefect is a Defect; callers must not compile with --panics:on.
 import macros
 
 const comparisonOps = ["==", "!=", "<", "<=", ">", ">=",
                         "in", "notin", "is", "isnot"]
+
+proc isLiteralOperand(n: NimNode): bool =
+  ## Returns true when n is a literal that does not need a "was" line.
+  ## Covers nnkLiterals (numeric/string/nil tokens), boolean idents, and
+  ## collection constructors (nnkBracket/nnkCurly) whose printed value equals
+  ## the source text — all noise-free skips.
+  if n.kind in nnkLiterals: return true
+  if n.kind == nnkIdent and n.strVal in ["true", "false"]: return true
+  if n.kind in {nnkBracket, nnkCurly}: return true
+  false
 
 proc isThrownCall(node: NimNode): bool =
   node.kind in {nnkCall, nnkCommand} and
@@ -61,8 +74,8 @@ proc wrapInfixAssertion(node: NimNode): NimNode =
   let lhs = node[1]
   let rhs = node[2]
   let headerLit = newLit(node.lineInfo & ": Check failed: " & repr(node))
-  let lhsIsLit = lhs.kind in nnkLiterals
-  let rhsIsLit = rhs.kind in nnkLiterals
+  let lhsIsLit = isLiteralOperand(lhs)
+  let rhsIsLit = isLiteralOperand(rhs)
   let lhsReprLit = newLit(repr(lhs))
   let rhsReprLit = newLit(repr(rhs))
 
