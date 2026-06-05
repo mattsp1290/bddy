@@ -287,5 +287,11 @@ task test, "Run the test suite":
   # Note: behavioral (non-self-hosted) sibling lives at tests/lifecycle/test_lifecycle.nim.
   exec "nim c -r tests/test_lifecycle.nim"
 
+  # Example files (bddy-3a4): compile and run as integration corpus.
+  exec "nim c -r examples/basic.nim"
+  exec "nim c -r examples/data_driven.nim"
+  exec "nim c -r examples/lifecycle.nim"
+  exec "nim c -r examples/pure_functions.nim"
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"
