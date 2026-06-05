@@ -64,4 +64,11 @@ checkCell(0, 2, "3"):
   x | y | z
   1 | 2 | 3
 
+# Single-column table with expression cells: ambiguous-infix check is suppressed
+# for colCount==1, so `1 + 2` as a data row must compile without error.
+checkTable(1, 2, "value"):
+  value
+  1 + 2
+  3 * 4
+
 echo "all where: table parser tests passed"

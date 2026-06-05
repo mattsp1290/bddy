@@ -9,10 +9,19 @@
 ## Each row is a Nim AST left-associative nnkInfix('|',...) chain.
 ## Parsed representation: headers (string seq) and rows (NimNode seq-of-seq).
 ##
+## Operator precedence:
+##   `|` in Nim is at the *additive* level (same as `+` and `-`), so `a | b + c`
+##   parses as `(a | b) + c` — a single cell containing an infix `+`, NOT two cells.
+##   Parenthesize any cell that uses a bare operator: `(a + b) | c`.
+##   Operators that collapse cells this way include: `+`, `-`, `&`, `==`, `<`, `<=`,
+##   `>`, `>=`, `!=`, `and`, `or`, `xor`, and any custom operator at/below additive
+##   precedence that appears to the right of a `|`.
+##
 ## Error conditions (raised at compile time via macros.error):
 ##   - Zero data rows after the header row
 ##   - Column count mismatch in any data row
-##   - Non-pipe top-level infix without parentheses (operator precedence trap)
+##   - Non-pipe top-level infix without parentheses in a multi-column table
+##     (operator precedence trap that silently collapses cell boundaries)
 
 import macros
 
@@ -32,10 +41,11 @@ proc flattenPipeRow(node: NimNode): seq[NimNode] =
     result = @[node]
 
 proc cellHasAmbiguousInfix(node: NimNode): bool =
-  ## Returns true when a cell contains a non-pipe top-level infix operator
-  ## without parentheses — a sign of operator precedence confusion.
-  ## e.g. `a + b | c` parses as `a + (b | c)` or `(a + b) | c` depending
-  ## on operator precedences; the user likely wanted `(a + b)` as a cell.
+  ## Returns true when a cell is a non-pipe top-level infix node.
+  ## Because `|` sits at the additive precedence level (same as `+`/`-`),
+  ## any operator at that level or lower placed *right* of a `|` absorbs it:
+  ##   `a | b + c`  →  `(a | b) + c`  →  one cell, not two.
+  ## This heuristic detects the resulting infix cell so we can report it.
   node.kind == nnkInfix and
     (node[0].kind != nnkIdent or node[0].strVal != "|")
 
@@ -60,14 +70,17 @@ proc parseWhereTable*(body: NimNode): WhereTable =
     let rowNode = body[i]
     let cells = flattenPipeRow(rowNode)
 
-    # Warn on non-pipe top-level infix in any cell
-    for cell in cells:
-      if cellHasAmbiguousInfix(cell):
-        warning("where: cell contains a non-pipe infix operator without parens — " &
-                "add parens to clarify precedence: " & cell.repr, cell)
+    # For multi-column tables, a non-pipe top-level infix in a cell is an error:
+    # the operator absorbs the adjacent `|` and silently collapses cell boundaries.
+    # For single-column tables the check is skipped — expression cells are valid there.
+    if colCount > 1:
+      for cell in cells:
+        if cellHasAmbiguousInfix(cell):
+          error("where: data row " & $i & " cell contains a non-pipe infix operator " &
+                "without parens — parenthesize expression cells: (" & cell.repr & ")", cell)
 
     if cells.len != colCount:
-      error("where: row " & $i & " has " & $cells.len & " columns, expected " &
+      error("where: data row " & $i & " has " & $cells.len & " columns, expected " &
             $colCount, rowNode)
 
     result.rows.add(cells)

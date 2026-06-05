@@ -75,6 +75,14 @@ task test, "Run the test suite":
     echo "FAIL: test_where_mismatch missing expected error message"
     echo mismatchOut
     quit(1)
+  let (ambigOut, ambigCode) = gorgeEx("nim c --outdir:tests/where tests/where/test_where_ambiguous_cell.nim")
+  if ambigCode == 0:
+    echo "FAIL: test_where_ambiguous_cell compiled (expected compile error)"
+    quit(1)
+  if ambigOut.find("non-pipe infix operator") < 0:
+    echo "FAIL: test_where_ambiguous_cell missing expected error message"
+    echo ambigOut
+    quit(1)
 
   # DSL spec/it macro acceptance tests (bddy-4f6).
   exec "nim c -r tests/dsl/test_dsl.nim"
