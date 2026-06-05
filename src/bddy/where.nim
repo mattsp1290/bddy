@@ -22,6 +22,13 @@
 ##   - Column count mismatch in any data row
 ##   - Non-pipe top-level infix without parentheses in a multi-column table
 ##     (operator precedence trap that silently collapses cell boundaries)
+##   - Column name is `result` (shadows the implicit return variable in procs)
+##
+## Name interpolation (interpolateName / validateNameTemplate):
+##   In `it "test #a + #b == #c":` the `#col` patterns are replaced with the
+##   cell repr at macro expansion time. `##` escapes to a literal `#`.
+##   Column values use NimNode.repr, so string cells appear quoted ("hello").
+##   Unknown `#token` emits a compile-time warning and is passed through literally.
 
 import macros
 
@@ -61,6 +68,9 @@ proc parseWhereTable*(body: NimNode): WhereTable =
   for cell in headerCells:
     if cell.kind notin {nnkIdent, nnkSym}:
       error("where: header cells must be identifiers, got: " & cell.repr, cell)
+    if cell.strVal == "result":
+      error("where: 'result' cannot be used as a column name — it shadows " &
+            "the implicit return variable of any enclosing proc", cell)
     result.headers.add(cell.strVal)
 
   let colCount = result.headers.len
@@ -87,3 +97,72 @@ proc parseWhereTable*(body: NimNode): WhereTable =
 
   if result.rows.len == 0:
     error("where: table has no data rows (only a header was found)", body)
+
+proc validateNameTemplate*(nameTemplate: string, headers: seq[string],
+                            nameLit: NimNode) =
+  ## Emit a compile-time warning for each unknown `#token` in nameTemplate.
+  ## Call once (before the per-row loop) so each unknown token warns exactly once.
+  ## The warning is anchored to nameLit (the it "..." string literal node).
+  var i = 0
+  while i < nameTemplate.len:
+    if nameTemplate[i] == '#':
+      if i + 1 < nameTemplate.len and nameTemplate[i+1] == '#':
+        inc i, 2
+        continue
+      var j = i + 1
+      while j < nameTemplate.len and
+          nameTemplate[j] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+        inc j
+      if j > i + 1:
+        let token = nameTemplate[i+1 ..< j]
+        var found = false
+        for hdr in headers:
+          if hdr == token:
+            found = true
+            break
+        if not found:
+          warning("where: unknown column '" & token &
+                  "' in test name template; leaving literal", nameLit)
+      inc i
+    else:
+      inc i
+
+proc interpolateName*(nameTemplate: string, headers: seq[string],
+                       row: seq[NimNode]): string =
+  ## Replace `#colName` with cell repr, `##` with literal `#`.
+  ## Unknown `#ident` passes through literally (call validateNameTemplate first
+  ## to emit warnings — doing so here would warn once per data row).
+  ## Cell repr uses NimNode.repr, so string cells appear quoted: `"hello"`.
+  var i = 0
+  while i < nameTemplate.len:
+    if nameTemplate[i] == '#':
+      if i + 1 < nameTemplate.len and nameTemplate[i+1] == '#':
+        result.add('#')
+        inc i, 2
+        continue
+      # Scan maximal identifier: [A-Za-z_][A-Za-z0-9_]*
+      var j = i + 1
+      if j < nameTemplate.len and
+          (nameTemplate[j] in {'a'..'z', 'A'..'Z', '_'}):
+        inc j
+        while j < nameTemplate.len and
+            nameTemplate[j] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+          inc j
+        let token = nameTemplate[i+1 ..< j]
+        var foundIdx = -1
+        for k, hdr in headers:
+          if hdr == token:
+            foundIdx = k
+            break
+        if foundIdx >= 0:
+          result.add(row[foundIdx].repr)
+          i = j
+        else:
+          result.add('#')
+          inc i
+      else:
+        result.add('#')
+        inc i
+    else:
+      result.add(nameTemplate[i])
+      inc i
