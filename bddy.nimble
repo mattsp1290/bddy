@@ -140,6 +140,9 @@ task test, "Run the test suite":
     echo verifyThrownOut
     quit(1)
 
+  # also: continuation block semantics (bddy-r1q).
+  exec "nim c -r tests/also/test_also.nim"
+
   # Lifecycle hook tests: beforeAll/afterAll/beforeEach/afterEach (bddy-07i).
   exec "nim c -r tests/lifecycle/test_lifecycle.nim"
   # Verify afterAll/afterEach run even when a test fails (exits 1 intentionally).
