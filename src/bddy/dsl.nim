@@ -11,20 +11,41 @@
 ## then:/verify:/assert: are power-assert transformed.
 ## act: exceptions are captured into `bddyCaughtExc` for thrown/notThrown.
 ## `when` is a Nim keyword and cannot be a bare block label; use `act:` instead.
+## Scope: only given/also/where vars are block-wide and visible in cleanup:.
+##   act/then/unlabeled vars live inside the inner try and are not visible there.
+##   Declare vars in given: if they need to be accessed in cleanup:.
+##
+## Generated block structure (without cleanup):
+##   block:
+##     [bddyCaughtExc decl]
+##     [given/also/where stmts]       ← preBody
+##     [act inner-try stmts]          ← coreBody
+##     [then power-assert stmts]      ← coreBody
+##     [unconsumed-exc reraise]
+##     bddyCoreSucceeded = true       ← marks successful core completion
+##     conductorTestEnded(tsOk)       ← after coreBody, at block end
 ##
 ## Generated block structure (with cleanup):
 ##   block:
-##     bddyCaughtExc decl
-##     [given/also/where stmts]       ← preBody  (visible in coreBody + finally)
+##     [bddyCaughtExc decl]
+##     [bddyCoreSucceeded decl = false]  ← in preBody, visible to finally
+##     [given/also/where stmts]          ← preBody
 ##     try:
-##       [act inner-try stmts]        ← coreBody
-##       [then power-assert stmts]    ← coreBody
+##       [act inner-try stmts]           ← coreBody
+##       [then power-assert stmts]       ← coreBody
 ##       [unconsumed-exc reraise]
-##       conductorTestEnded(tsOk)
+##       bddyCoreSucceeded = true        ← set after all coreBody succeeds
 ##     finally:
-##       [cleanup stmts]              ← finallyBody
+##       try: [cleanup stmts]
+##       except Exception as bddyCleanupExc:
+##         if bddyCoreSucceeded:         ← test passed → cleanup error propagates
+##           raise                       ← test failed → cleanup error is discarded
+##     conductorTestEnded(tsOk)          ← AFTER try/finally; never reached on error
 ##
-## Without cleanup, the try/finally is omitted; coreBody emits directly in block.
+## Cleanup exception semantics (test failure wins):
+##   if test fails AND cleanup raises, cleanup exception is silently discarded
+##   so the test failure propagates unmasked. If test passes and cleanup raises,
+##   the cleanup error is reported as tsError.
 import macros
 import bddy/transform
 
@@ -50,10 +71,15 @@ macro xit*(name: string, body: untyped): untyped =
 
 macro it*(name: string, body: untyped): untyped =
   ## Test case block.
-  ## given/also/where → preBody (before inner try, in shared block scope).
-  ## act/then         → coreBody (inside inner try body).
-  ## cleanup          → finallyBody (inside finally clause of inner try).
-  ## All three share one block: scope so given: vars are visible everywhere.
+  ## given/also/where → preBody (in shared block scope, visible everywhere).
+  ## act/then         → coreBody (inside inner try body when cleanup present).
+  ## cleanup          → protected finally:
+  ##   - bddyCoreSucceeded flag (set after all of coreBody completes) lets the
+  ##     finally decide whether to propagate cleanup errors.
+  ##   - If test passed (flag=true), cleanup errors propagate → tsError.
+  ##   - If test failed (flag=false), cleanup errors are discarded → test failure wins.
+  ## conductorTestEnded(tsOk) is emitted AFTER the try/finally so it is never
+  ## reached when cleanup or coreBody raises — single dispatch guaranteed.
 
   var preBody     = newNimNode(nnkStmtList)
   var coreBody    = newNimNode(nnkStmtList)
@@ -80,7 +106,7 @@ macro it*(name: string, body: untyped): untyped =
     if label in passLabels:
       for s in blockBody: preBody.add(s)
     elif label in cleanupLabels:
-      for s in blockBody: finallyBody.add(s)
+      for s in blockBody: finallyBody.add(s.copyNimTree())
     elif label in actLabels:
       # Inner try/except: captures exceptions so then: can use thrown/notThrown
       let actStmts = blockBody.copyNimTree()
@@ -102,20 +128,51 @@ macro it*(name: string, body: untyped): untyped =
     if `bddyCaughtExcId` != nil:
       raise `bddyCaughtExcId`)
 
-  # Success path — last statement in the core body
-  coreBody.add(newCall(ident("conductorTestEnded"), ident("tsOk")))
-
   # Assemble the shared block:
-  #   preBody (given vars), then either bare coreBody or try{core}finally{cleanup}
+  #   preBody (given vars), then coreBody inside inner try/finally (or bare).
+  # conductorTestEnded(tsOk) is placed AFTER the try/finally so it is only
+  # reached when both coreBody and cleanup complete without exception.
   var sharedBody = newNimNode(nnkStmtList)
   for s in preBody: sharedBody.add(s)
 
   if finallyBody.len > 0:
+    # Declare bddyCoreSucceeded in preBody so it's visible in the finally clause.
+    # It stays false if coreBody raises, true only if coreBody completes fully.
+    let succeededId = ident("bddyCoreSucceeded")
+    let succeededDecl = newTree(nnkVarSection,
+      newTree(nnkIdentDefs,
+        newTree(nnkPragmaExpr,
+          succeededId,
+          newTree(nnkPragma, ident("used"))),
+        ident("bool"),
+        newLit(false)))
+    sharedBody.add(succeededDecl)
+
+    # Set bddyCoreSucceeded = true at the very end of coreBody (only reached if no raises)
+    coreBody.add(newTree(nnkAsgn, succeededId, newLit(true)))
+
+    # Protected finally: wrap cleanup in try/except.
+    # If bddyCoreSucceeded == true (test passed), re-raise cleanup error → tsError.
+    # If bddyCoreSucceeded == false (test failed), swallow cleanup error → test failure wins.
+    let reraiseIfSucceeded = newTree(nnkIfStmt,
+      newTree(nnkElifBranch,
+        succeededId,
+        newTree(nnkStmtList, newTree(nnkRaiseStmt, newEmptyNode()))))
+
+    # Catch without binding (bare `raise` re-raises the caught exception)
+    let cleanupExceptBranch = newTree(nnkExceptBranch,
+      ident("Exception"),
+      newTree(nnkStmtList, reraiseIfSucceeded))
+
     let finallyNode = newNimNode(nnkFinally)
-    for s in finallyBody: finallyNode.add(s)
+    finallyNode.add(newTree(nnkTryStmt, finallyBody, cleanupExceptBranch))
+
     sharedBody.add(newTree(nnkTryStmt, coreBody, finallyNode))
   else:
     for s in coreBody: sharedBody.add(s)
+
+  # tsOk is AFTER the try/finally: never reached when cleanup or coreBody raises
+  sharedBody.add(newCall(ident("conductorTestEnded"), ident("tsOk")))
 
   let blockNode = newTree(nnkBlockStmt, newEmptyNode(), sharedBody)
 

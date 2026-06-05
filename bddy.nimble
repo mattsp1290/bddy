@@ -63,5 +63,14 @@ task test, "Run the test suite":
     if dslErrOut.len > 0: echo dslErrOut
     quit(1)
 
+  # DSL cleanup raising-exception regression tests (bddy-3zm fix-review).
+  # Covers: single-dispatch guarantee and test-failure-wins semantics. Exits 1.
+  exec "nim c --outdir:tests/dsl tests/dsl/test_dsl_cleanup.nim"
+  let (cleanupOut, cleanupCode) = gorgeEx("tests/dsl/test_dsl_cleanup")
+  if cleanupCode != 1:
+    echo "FAIL: test_dsl_cleanup exited " & $cleanupCode & " (expected 1)"
+    if cleanupOut.len > 0: echo cleanupOut
+    quit(1)
+
 task docs, "Generate HTML documentation":
   exec "nim doc --project --index:on --outdir:htmldocs src/bddy.nim"

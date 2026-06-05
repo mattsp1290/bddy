@@ -6,6 +6,8 @@
 ## xit is skipped, results have correct suite/test names.
 import bddy
 
+var cleanupRanFlag = false  # observed from outside the it block
+
 type CollectingFormatter = ref object of OutputFormatter
   results: seq[TestResult]
   suites:  seq[string]
@@ -72,6 +74,7 @@ spec "DSL acceptance":
       log == @["act"]
     cleanup:
       log.add("cleanup")
+      cleanupRanFlag = true
 
   xit "pending test is skipped without running body":
     then:
@@ -117,5 +120,8 @@ doAssert results[6].status == tsOk,
 
 doAssert results[7].status == tsSkipped,
   "xit test should be skipped, got " & $results[7].status
+
+doAssert cleanupRanFlag,
+  "cleanup body should have run and set cleanupRanFlag"
 
 echo "all dsl acceptance tests passed"
