@@ -29,6 +29,7 @@ method suiteEnded*(f: RecordingFormatter) {.gcsafe.} =
   inc f.suiteEndCount
 
 let rec = RecordingFormatter()
+resetOutputFormatters()  # clear ConsoleFormatter auto-registered by bddy.nim
 addOutputFormatter(rec)
 
 # -- suiteStarted dispatches to formatter --

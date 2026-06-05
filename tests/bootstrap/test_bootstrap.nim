@@ -9,6 +9,7 @@ doAssert TestResult(status: tsFailed).status == tsFailed
 doAssert AssertionCapture(source: "x", value: "1").value == "1"
 
 # formatter registry add/remove/reset logic
+resetOutputFormatters()  # clear ConsoleFormatter auto-registered by bddy.nim
 let f1 = OutputFormatter()
 let f2 = OutputFormatter()
 doAssert outputFormatterCount() == 0

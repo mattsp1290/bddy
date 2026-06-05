@@ -16,6 +16,9 @@ task test, "Run the test suite":
   # Bootstrap smoke test — compiles and runs in one step.
   exec "nim c -r tests/bootstrap/test_bootstrap.nim"
 
+  # Bootstrap macro codegen tests — it/xit/block dispatch (bddy-85d).
+  exec "nim c -r tests/bootstrap/test_macro_codegen.nim"
+
   # Exit-code contract tests — compile first, then run and check exit codes manually.
   # exec would abort on non-zero; gorgeEx lets us assert the exit code is what we expect.
   exec "nim c --outdir:tests/exitcode tests/exitcode/test_exitfail.nim"
